@@ -1,0 +1,182 @@
+import React, { useEffect, useMemo, useState } from "react";
+import { createClient } from "@supabase/supabase-js";
+import { Users, ShoppingBag, Wallet, Truck, Bell, LogOut, Plus, Search, Eye, EyeOff, Menu, X, Printer, RefreshCw, LayoutDashboard, ReceiptText } from "lucide-react";
+
+const URL = import.meta.env.VITE_SUPABASE_URL;
+const KEY = import.meta.env.VITE_SUPABASE_ANON_KEY;
+const supabase = URL && KEY ? createClient(URL, KEY) : null;
+const money = n => new Intl.NumberFormat("es-CO", { style:"currency", currency:"COP", maximumFractionDigits:0 }).format(Number(n || 0));
+const today = () => new Date().toISOString().slice(0,10);
+
+export default function App() {
+  const [session,setSession] = useState(null);
+  const [email,setEmail] = useState("");
+  const [password,setPassword] = useState("");
+  const [showPass,setShowPass] = useState(false);
+  const [error,setError] = useState("");
+  const [busy,setBusy] = useState(false);
+  const [section,setSection] = useState("inicio");
+  const [mobileMenu,setMobileMenu] = useState(false);
+  const [customers,setCustomers] = useState([]);
+  const [sales,setSales] = useState([]);
+  const [payments,setPayments] = useState([]);
+  const [expenses,setExpenses] = useState([]);
+  const [suppliers,setSuppliers] = useState([]);
+  const [reminders,setReminders] = useState([]);
+  const [search,setSearch] = useState("");
+  const [modal,setModal] = useState("");
+  const [selectedCustomer,setSelectedCustomer] = useState(null);
+  const [form,setForm] = useState({});
+
+  useEffect(() => {
+    if (!supabase) return;
+    supabase.auth.getSession().then(({data}) => setSession(data.session));
+    const {data:{subscription}} = supabase.auth.onAuthStateChange((_event,s) => setSession(s));
+    return () => subscription.unsubscribe();
+  },[]);
+  useEffect(() => { if(session) loadAll(); },[session]);
+
+  async function loadAll() {
+    setBusy(true); setError("");
+    const specs = [
+      ["customers",setCustomers,"full_name"],
+      ["sales",setSales,"sale_at"],
+      ["payments",setPayments,"paid_at"],
+      ["expenses",setExpenses,"expense_at"],
+      ["suppliers",setSuppliers,"name"],
+      ["reminders",setReminders,"remind_at"]
+    ];
+    for (const [table,setter,order] of specs) {
+      const {data,error:e} = await supabase.from(table).select("*").order(order,{ascending:false});
+      if(e) setError(`No se pudo cargar ${table}: ${e.message}`);
+      else setter(data || []);
+    }
+    setBusy(false);
+  }
+  async function signIn(e) {
+    e.preventDefault(); setBusy(true); setError("");
+    const {error:e2} = await supabase.auth.signInWithPassword({email:email.trim(),password});
+    if(e2) setError("No se pudo ingresar. Revisa el correo y la contraseña.");
+    setBusy(false);
+  }
+  async function signOut(){ await supabase.auth.signOut(); setCustomers([]); setSales([]); setPayments([]); }
+  function openModal(name, initial={}) { setForm(initial); setModal(name); }
+  async function saveCustomer(e) {
+    e.preventDefault(); setBusy(true);
+    const {error:e2} = await supabase.from("customers").insert({full_name:form.full_name,address:form.address||null,phone:form.phone||null,notes:form.notes||null});
+    if(e2) setError(e2.message); else {setModal(""); await loadAll();}
+    setBusy(false);
+  }
+  async function saveSale(e) {
+    e.preventDefault(); setBusy(true);
+    const {error:e2} = await supabase.from("sales").insert({
+      customer_id:form.customer_id,description:form.description||"Venta",
+      total_amount:Number(form.total_amount),cost_amount:Number(form.cost_amount||0),
+      payment_mode:form.payment_mode||"semanales",sale_at:form.sale_at?new Date(form.sale_at).toISOString():new Date().toISOString(),
+      next_payment_date:form.next_payment_date||null,notes:form.notes||null
+    });
+    if(e2) setError(e2.message); else {setModal(""); await loadAll();}
+    setBusy(false);
+  }
+  async function savePayment(e) {
+    e.preventDefault(); setBusy(true);
+    const {error:e2} = await supabase.from("payments").insert({sale_id:form.sale_id,amount:Number(form.amount),paid_at:form.paid_at?new Date(form.paid_at).toISOString():new Date().toISOString(),notes:form.notes||null});
+    if(e2) setError(e2.message); else {setModal(""); await loadAll();}
+    setBusy(false);
+  }
+  async function saveExpense(e) {
+    e.preventDefault(); setBusy(true);
+    const {error:e2} = await supabase.from("expenses").insert({description:form.description,amount:Number(form.amount),category:form.category||null,expense_at:form.expense_at?new Date(form.expense_at).toISOString():new Date().toISOString()});
+    if(e2) setError(e2.message); else {setModal(""); await loadAll();}
+    setBusy(false);
+  }
+  async function saveSupplier(e) {
+    e.preventDefault(); setBusy(true);
+    const {error:e2} = await supabase.from("suppliers").insert({name:form.name,phone:form.phone||null,address:form.address||null,notes:form.notes||null});
+    if(e2) setError(e2.message); else {setModal(""); await loadAll();}
+    setBusy(false);
+  }
+  async function saveReminder(e) {
+    e.preventDefault(); setBusy(true);
+    const {error:e2} = await supabase.from("reminders").insert({customer_id:form.customer_id||null,title:form.title,details:form.details||null,remind_at:form.remind_at?new Date(form.remind_at).toISOString():null});
+    if(e2) setError(e2.message); else {setModal(""); await loadAll();}
+    setBusy(false);
+  }
+  async function completeReminder(id,completed){const {error:e}=await supabase.from("reminders").update({completed}).eq("id",id);if(e)setError(e.message);else loadAll();}
+  const balances = useMemo(() => {
+    const paid = Object.fromEntries(sales.map(s=>[s.id,0]));
+    payments.forEach(p=>paid[p.sale_id]=(paid[p.sale_id]||0)+Number(p.amount));
+    return paid;
+  },[sales,payments]);
+  const due = s => Math.max(0,Number(s.total_amount)-Number(balances[s.id]||0));
+  const todaySales = sales.filter(s=>s.sale_at?.slice(0,10)===today()).reduce((a,s)=>a+Number(s.total_amount),0);
+  const todayExpenses = expenses.filter(x=>x.expense_at?.slice(0,10)===today()).reduce((a,x)=>a+Number(x.amount),0);
+  const todayProfit = sales.filter(s=>s.sale_at?.slice(0,10)===today()).reduce((a,s)=>a+Number(s.total_amount)-Number(s.cost_amount||0),0)-todayExpenses;
+  const filtered = customers.filter(c=>`${c.full_name} ${c.phone||""} ${c.address||""}`.toLowerCase().includes(search.toLowerCase()));
+
+  if(!supabase) return <div className="setup"><div className="brand-mark">Q</div><h1>QUIMBAYOSPORT</h1><p>Falta configurar la conexión segura con Supabase.</p><p>En Vercel agrega las variables <b>VITE_SUPABASE_URL</b> y <b>VITE_SUPABASE_ANON_KEY</b>.</p></div>;
+  if(!session) return <main className="login-wrap"><form className="login-card" onSubmit={signIn}>
+    <div className="brand-mark">Q</div><p className="eyebrow">ADMINISTRACIÓN COMERCIAL</p><h1>QUIMBAYOSPORT</h1><p className="muted">Ingresa para administrar tu negocio.</p>
+    {error&&<div className="alert">{error}</div>}
+    <label>Correo electrónico<input type="email" required value={email} onChange={e=>setEmail(e.target.value)} placeholder="tu correo"/></label>
+    <label>Contraseña<div className="password-field"><input type={showPass?"text":"password"} required value={password} onChange={e=>setPassword(e.target.value)} placeholder="Tu contraseña"/><button type="button" className="icon-btn" onClick={()=>setShowPass(!showPass)}>{showPass?<EyeOff size={18}/>:<Eye size={18}/>}</button></div></label>
+    <button className="primary full" disabled={busy}>{busy?"Ingresando…":"Ingresar"}</button>
+    <small>Acceso privado. No compartas tu contraseña.</small>
+  </form></main>;
+
+  const nav = [
+    ["inicio","Resumen",LayoutDashboard],["clientes","Clientes",Users],["ventas","Ventas y abonos",ShoppingBag],
+    ["gastos","Gastos",Wallet],["proveedores","Proveedores",Truck],["recordatorios","Encargos",Bell]
+  ];
+  const title = nav.find(n=>n[0]===section)?.[1] || "Resumen";
+  return <div className="app-shell">
+    <aside className={`sidebar ${mobileMenu?"show":""}`}><div className="side-brand"><div className="brand-mark small">Q</div><div><b>QUIMBAYOSPORT</b><small>Panel administrativo</small></div><button className="close-menu" onClick={()=>setMobileMenu(false)}><X/></button></div>
+      <nav>{nav.map(([id,label,Icon])=><button key={id} className={section===id?"nav-item active":"nav-item"} onClick={()=>{setSection(id);setMobileMenu(false);setSearch("");}}><Icon size={18}/>{label}</button>)}</nav>
+      <div className="side-bottom"><span>{session.user.email}</span><button className="nav-item" onClick={signOut}><LogOut size={18}/>Cerrar sesión</button></div>
+    </aside>
+    {mobileMenu&&<div className="scrim" onClick={()=>setMobileMenu(false)}/>}
+    <main className="main-area"><header className="topbar"><button className="icon-btn mobile-toggle" onClick={()=>setMobileMenu(true)}><Menu/></button><div><span className="eyebrow">QUIMBAYOSPORT</span><h2>{title}</h2></div><button className="icon-btn" onClick={loadAll} title="Actualizar"><RefreshCw size={18}/></button></header>
+      {error&&<div className="alert page-alert">{error}<button onClick={()=>setError("")}>×</button></div>}
+      {section==="inicio"&&<><div className="welcome"><div><h1>Bienvenido</h1><p>Este es el resumen de tu negocio.</p></div><span className="date-pill">{new Date().toLocaleDateString("es-CO",{weekday:"long",day:"numeric",month:"long"})}</span></div>
+        <div className="stats-grid"><Stat label="Clientes registrados" value={customers.length} icon={<Users/>}/><Stat label="Ventas de hoy" value={money(todaySales)} icon={<ShoppingBag/>}/><Stat label="Gastos de hoy" value={money(todayExpenses)} icon={<Wallet/>}/><Stat label="Utilidad estimada hoy" value={money(todayProfit)} icon={<ReceiptText/>}/></div>
+        <section className="panel"><div className="panel-head"><div><h3>Actividad reciente</h3><p>Últimas ventas registradas</p></div><button className="text-btn" onClick={()=>setSection("ventas")}>Ver ventas</button></div>
+          {sales.slice(0,5).map(s=><div className="list-row" key={s.id}><div><b>{customers.find(c=>c.id===s.customer_id)?.full_name||"Cliente"}</b><small>{new Date(s.sale_at).toLocaleString("es-CO")}</small></div><strong>{money(s.total_amount)}</strong></div>)}
+          {!sales.length&&<Empty text="Todavía no hay ventas registradas."/>}
+        </section></>}
+      {section==="clientes"&&<section className="panel"><div className="panel-head"><div><h3>Clientes</h3><p>Registra y consulta tus clientes.</p></div><button className="primary" onClick={()=>openModal("cliente")}><Plus size={17}/> Nuevo cliente</button></div>
+        <div className="searchbox"><Search size={18}/><input placeholder="Buscar por nombre, teléfono o dirección…" value={search} onChange={e=>setSearch(e.target.value)}/></div>
+        <div className="table-wrap"><table><thead><tr><th>Nombre</th><th>Teléfono</th><th>Dirección</th><th>Saldo pendiente</th><th></th></tr></thead><tbody>
+          {filtered.map(c=><tr key={c.id}><td><b>{c.full_name}</b></td><td>{c.phone||"—"}</td><td>{c.address||"—"}</td><td>{money(sales.filter(s=>s.customer_id===c.id).reduce((a,s)=>a+due(s),0))}</td><td><button className="text-btn" onClick={()=>{setSelectedCustomer(c);setSection("ventas");setSearch("");}}>Ver cuenta</button></td></tr>)}
+        </tbody></table></div>{!filtered.length&&<Empty text="No hay clientes que coincidan con la búsqueda."/>}</section>}
+      {section==="ventas"&&<section className="panel"><div className="panel-head"><div><h3>Ventas y abonos</h3><p>Control de compras, pagos y saldos.</p></div><button className="primary" onClick={()=>openModal("venta")}><Plus size={17}/> Nueva venta</button></div>
+        {selectedCustomer&&<div className="filter-note">Mostrando cuenta de <b>{selectedCustomer.full_name}</b><button className="text-btn" onClick={()=>setSelectedCustomer(null)}>Ver todas</button></div>}
+        <div className="table-wrap"><table><thead><tr><th>Fecha</th><th>Cliente</th><th>Detalle</th><th>Total</th><th>Abonado</th><th>Saldo</th><th></th></tr></thead><tbody>
+          {sales.filter(s=>!selectedCustomer||s.customer_id===selectedCustomer.id).map(s=><tr key={s.id}><td>{new Date(s.sale_at).toLocaleDateString("es-CO")}</td><td>{customers.find(c=>c.id===s.customer_id)?.full_name||"—"}</td><td>{s.description}</td><td>{money(s.total_amount)}</td><td>{money(balances[s.id])}</td><td><b>{money(due(s))}</b></td><td><div className="actions"><button className="text-btn" onClick={()=>openModal("abono",{sale_id:s.id,amount:"",paid_at:new Date().toISOString().slice(0,16)})}>Abonar</button><button className="text-btn" onClick={()=>printReceipt(s)}>Recibo</button></div></td></tr>)}
+        </tbody></table></div>{!sales.length&&<Empty text="Aún no has registrado ventas."/>}</section>}
+      {section==="gastos"&&<section className="panel"><div className="panel-head"><div><h3>Gastos</h3><p>Registra gastos del negocio.</p></div><button className="primary" onClick={()=>openModal("gasto")}><Plus size={17}/> Nuevo gasto</button></div><div className="table-wrap"><table><thead><tr><th>Fecha</th><th>Descripción</th><th>Categoría</th><th>Valor</th></tr></thead><tbody>{expenses.map(x=><tr key={x.id}><td>{new Date(x.expense_at).toLocaleString("es-CO")}</td><td>{x.description}</td><td>{x.category||"—"}</td><td><b>{money(x.amount)}</b></td></tr>)}</tbody></table></div>{!expenses.length&&<Empty text="No hay gastos registrados."/>}</section>}
+      {section==="proveedores"&&<section className="panel"><div className="panel-head"><div><h3>Proveedores</h3><p>Contactos de tus proveedores.</p></div><button className="primary" onClick={()=>openModal("proveedor")}><Plus size={17}/> Nuevo proveedor</button></div>{suppliers.map(x=><div className="list-row" key={x.id}><div><b>{x.name}</b><small>{x.phone||"Sin teléfono"} · {x.address||"Sin dirección"}</small></div></div>)}{!suppliers.length&&<Empty text="Todavía no hay proveedores registrados."/>}</section>}
+      {section==="recordatorios"&&<section className="panel"><div className="panel-head"><div><h3>Encargos y recordatorios</h3><p>Seguimiento de pendientes por cliente.</p></div><button className="primary" onClick={()=>openModal("recordatorio")}><Plus size={17}/> Nuevo encargo</button></div>{reminders.map(r=><div className="list-row" key={r.id}><div><b className={r.completed?"done":""}>{r.title}</b><small>{customers.find(c=>c.id===r.customer_id)?.full_name||"General"} · {r.remind_at?new Date(r.remind_at).toLocaleString("es-CO"):"Sin fecha"}{r.details?` · ${r.details}`:""}</small></div><label className="checkline"><input type="checkbox" checked={r.completed} onChange={e=>completeReminder(r.id,e.target.checked)}/> Hecho</label></div>)}{!reminders.length&&<Empty text="No hay encargos pendientes."/>}</section>}
+      <footer>QUIMBAYOSPORT · Tus datos se guardan en tu base de datos privada.</footer>
+    </main>
+    {modal&&<div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setModal("");}}><form className="modal" onSubmit={modal==="cliente"?saveCustomer:modal==="venta"?saveSale:modal==="abono"?savePayment:modal==="gasto"?saveExpense:modal==="proveedor"?saveSupplier:saveReminder}>
+      <div className="modal-head"><h3>{({cliente:"Nuevo cliente",venta:"Registrar venta",abono:"Registrar abono",gasto:"Registrar gasto",proveedor:"Nuevo proveedor",recordatorio:"Nuevo encargo"})[modal]}</h3><button type="button" className="icon-btn" onClick={()=>setModal("")}><X/></button></div>
+      {modal==="cliente"&&<><Field label="Nombre completo" required value={form.full_name||""} onChange={v=>setForm({...form,full_name:v})}/><Field label="Teléfono" value={form.phone||""} onChange={v=>setForm({...form,phone:v})}/><Field label="Dirección" value={form.address||""} onChange={v=>setForm({...form,address:v})}/><Field label="Notas" value={form.notes||""} onChange={v=>setForm({...form,notes:v})}/></>}
+      {modal==="venta"&&<><SelectField label="Cliente" required value={form.customer_id||""} onChange={v=>setForm({...form,customer_id:v})} options={customers.map(c=>[c.id,c.full_name])}/><Field label="Descripción" value={form.description||"Venta"} onChange={v=>setForm({...form,description:v})}/><Field label="Valor total" required type="number" min="1" value={form.total_amount||""} onChange={v=>setForm({...form,total_amount:v})}/><Field label="Costo de la mercancía" type="number" min="0" value={form.cost_amount||""} onChange={v=>setForm({...form,cost_amount:v})}/><SelectField label="Modalidad de pago" value={form.payment_mode||"semanales"} onChange={v=>setForm({...form,payment_mode:v})} options={[["semanales","Semanales"],["quincenal","Quincenal"],["contado","De contado"]]}/><Field label="Próxima fecha de pago" type="date" value={form.next_payment_date||""} onChange={v=>setForm({...form,next_payment_date:v})}/></>}
+      {modal==="abono"&&<><SelectField label="Venta" required value={form.sale_id||""} onChange={v=>setForm({...form,sale_id:v})} options={sales.filter(s=>due(s)>0).map(s=>[s.id,`${customers.find(c=>c.id===s.customer_id)?.full_name||"Cliente"} · saldo ${money(due(s))}`])}/><Field label="Valor del abono" required type="number" min="1" value={form.amount||""} onChange={v=>setForm({...form,amount:v})}/><Field label="Fecha y hora del abono" type="datetime-local" value={form.paid_at||new Date().toISOString().slice(0,16)} onChange={v=>setForm({...form,paid_at:v})}/><Field label="Observaciones" value={form.notes||""} onChange={v=>setForm({...form,notes:v})}/></>}
+      {modal==="gasto"&&<><Field label="Descripción" required value={form.description||""} onChange={v=>setForm({...form,description:v})}/><Field label="Valor" required type="number" min="1" value={form.amount||""} onChange={v=>setForm({...form,amount:v})}/><Field label="Categoría" value={form.category||""} onChange={v=>setForm({...form,category:v})}/><Field label="Fecha y hora" type="datetime-local" value={form.expense_at||new Date().toISOString().slice(0,16)} onChange={v=>setForm({...form,expense_at:v})}/></>}
+      {modal==="proveedor"&&<><Field label="Nombre" required value={form.name||""} onChange={v=>setForm({...form,name:v})}/><Field label="Teléfono" value={form.phone||""} onChange={v=>setForm({...form,phone:v})}/><Field label="Dirección" value={form.address||""} onChange={v=>setForm({...form,address:v})}/><Field label="Notas" value={form.notes||""} onChange={v=>setForm({...form,notes:v})}/></>}
+      {modal==="recordatorio"&&<><Field label="Título del encargo" required value={form.title||""} onChange={v=>setForm({...form,title:v})}/><SelectField label="Cliente (opcional)" value={form.customer_id||""} onChange={v=>setForm({...form,customer_id:v})} options={customers.map(c=>[c.id,c.full_name])}/><Field label="Detalle" value={form.details||""} onChange={v=>setForm({...form,details:v})}/><Field label="Fecha y hora para recordar" type="datetime-local" value={form.remind_at||""} onChange={v=>setForm({...form,remind_at:v})}/></>}
+      <div className="modal-actions"><button type="button" className="secondary" onClick={()=>setModal("")}>Cancelar</button><button className="primary" disabled={busy}>{busy?"Guardando…":"Guardar"}</button></div>
+      {modal==="venta"&&!customers.length&&<p className="hint">Primero registra un cliente en el módulo Clientes.</p>}
+    </form></div>}
+  </div>;
+}
+function Stat({label,value,icon}){return <div className="stat-card"><div className="stat-icon">{icon}</div><span>{label}</span><strong>{value}</strong></div>}
+function Empty({text}){return <div className="empty">{text}</div>}
+function Field({label,value,onChange,type="text",required=false,min}){return <label className="field">{label}<input type={type} required={required} min={min} value={value} onChange={e=>onChange(e.target.value)}/></label>}
+function SelectField({label,value,onChange,options,required=false}){return <label className="field">{label}<select required={required} value={value} onChange={e=>onChange(e.target.value)}><option value="">Selecciona…</option>{options.map(([v,t])=><option key={v} value={v}>{t}</option>)}</select></label>}
+function printReceipt(sale){
+  const customerName=document.querySelector(`[data-customer="${sale.customer_id}"]`)?.textContent||"Cliente";
+  const html=`<html><head><title>Recibo QUIMBAYOSPORT</title><style>body{font:16px Arial;padding:36px;color:#18243a}.brand{font-size:24px;font-weight:bold;letter-spacing:2px}.water{position:fixed;top:42%;left:8%;font-size:46px;color:#edf0f5;transform:rotate(-28deg);z-index:-1;font-weight:bold}hr{border:0;border-top:1px solid #ddd;margin:24px 0}</style></head><body><div class="water">QUIMBAYOSPORT</div><div class="brand">QUIMBAYOSPORT</div><p>Recibo de venta</p><hr/><p>Fecha: ${new Date(sale.sale_at).toLocaleString("es-CO")}</p><p>Cliente: ${customerName}</p><p>Detalle: ${sale.description||"Venta"}</p><h2>Total: ${money(sale.total_amount)}</h2><p>Recibo informativo. Para constancia de abonos, registra el pago en la aplicación.</p><script>window.print()<\/script></body></html>`;
+  const w=window.open("","_blank"); if(w){w.document.write(html);w.document.close();}
+}
