@@ -341,15 +341,49 @@ function printReceipt(sale,customers,payments=[]){
   const html=`<html><head><meta charset="UTF-8"><title>Comprobante QUIMBAYOSPORT</title><style>body{font:16px Arial;padding:36px;color:#18243a}.brand{font-size:24px;font-weight:bold;letter-spacing:2px}.water{position:fixed;top:42%;left:8%;font-size:46px;color:#edf0f5;transform:rotate(-28deg);z-index:-1;font-weight:bold}hr{border:0;border-top:1px solid #ddd;margin:24px 0}.total{font-size:20px;font-weight:bold}.history{white-space:pre-line;line-height:1.7}</style></head><body><div class="water">QUIMBAYOSPORT</div><div class="brand">QUIMBAYOSPORT</div><p>${r.balance===0?"Comprobante de venta cancelada":"Estado de cuenta y recibo"}</p><hr/><p>Fecha de venta: ${new Date(sale.sale_at).toLocaleString("es-CO")}</p><p>Cliente: ${r.customerName}</p><p>Detalle: ${sale.description||"Venta"}</p><p>Total: ${money(sale.total_amount)}</p><p>Abonado: ${money(r.paid)}</p><p class="total">Saldo pendiente: ${money(r.balance)}</p><p>Estado: ${r.status}</p><hr/><b>Historial de abonos</b><div class="history">${r.lines}</div><script>window.print()<\/script></body></html>`;
   const w=window.open("","_blank"); if(w){w.document.write(html);w.document.close();}
 }
-function escapePrintHtml(value){return String(value??"").replace(/[&<>"']/g,char=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[char]));}
 function printPortfolio(rows,total){
-  const generatedAt=new Date().toLocaleString("es-CO");
-  const body=rows.map(c=>`<tr><td>${escapePrintHtml(c.full_name)}${c.is_deleted?" (archivado)":""}</td><td>${escapePrintHtml(c.phone||"—")}</td><td>${escapePrintHtml(c.address||"—")}</td><td class="amount">${money(c.balance)}</td></tr>`).join("");
-  const html=`<!doctype html><html lang="es"><head><meta charset="UTF-8"><title>Cartera pendiente - QUIMBAYOSPORT</title><style>
-  @page{size:A4;margin:16mm}body{font:12px Arial,sans-serif;color:#18243a;margin:0}.brand{font-size:22px;font-weight:800;letter-spacing:1.5px}.subtitle{color:#64748b;margin:6px 0 18px}.date{font-size:11px;color:#64748b}.total{margin:18px 0;padding:14px;background:#f1f5f9;border-radius:8px}.total span{display:block;font-size:11px;color:#64748b}.total strong{font-size:25px}table{width:100%;border-collapse:collapse}th,td{padding:9px 7px;border-bottom:1px solid #e2e8f0;text-align:left;vertical-align:top}th{background:#f8fafc;font-size:10px;text-transform:uppercase}.amount{text-align:right;white-space:nowrap;font-weight:bold}tfoot th{font-size:12px;text-align:right}.water{position:fixed;top:45%;left:14%;font-size:42px;font-weight:bold;color:#eef1f5;transform:rotate(-25deg);z-index:-1}@media print{button{display:none}}
-  </style></head><body><div class="water">QUIMBAYOSPORT</div><div class="brand">QUIMBAYOSPORT</div><h2>INFORME DE CARTERA PENDIENTE</h2><div class="date">Generado: ${escapePrintHtml(generatedAt)}</div><div class="total"><span>TOTAL DE CARTERA PENDIENTE</span><strong>${money(total)}</strong><div>${rows.length} cliente(s) con saldo pendiente</div></div><table><thead><tr><th>Cliente</th><th>Teléfono</th><th>Dirección</th><th style="text-align:right">Saldo pendiente</th></tr></thead><tbody>${body||'<tr><td colspan="4">No hay cartera pendiente.</td></tr>'}</tbody><tfoot><tr><th colspan="3">TOTAL PENDIENTE</th><th class="amount">${money(total)}</th></tr></tfoot></table><p class="date">Documento generado desde QUIMBAYOSPORT.</p><script>window.onload=()=>window.print()<\/script></body></html>`;
-  const w=window.open("","_blank");
-  if(w){w.document.open();w.document.write(html);w.document.close();}
+  const doc=new jsPDF({orientation:"portrait",unit:"mm",format:"a4"});
+  const pageWidth=doc.internal.pageSize.getWidth(),pageHeight=doc.internal.pageSize.getHeight();
+  const left=14,right=pageWidth-14,generatedAt=new Date().toLocaleString("es-CO");
+  const currency=value=>money(value).replace(/\\u00a0/g," ");
+  let y=0;
+  const header=()=>{
+    doc.setFillColor(20,45,82);doc.rect(0,0,pageWidth,34,"F");
+    doc.setTextColor(255,255,255);doc.setFont("helvetica","bold");doc.setFontSize(18);doc.text("QUIMBAYOSPORT",left,15);
+    doc.setFont("helvetica","normal");doc.setFontSize(10);doc.text("INFORME DE CARTERA PENDIENTE",left,24);
+    doc.setTextColor(125,135,150);doc.setFont("helvetica","bold");doc.setFontSize(28);doc.text("QUIMBAYOSPORT",pageWidth/2,pageHeight/2,{align:"center",angle:-28});
+    doc.setTextColor(35,45,60);y=44;
+  };
+  const tableHeader=()=>{
+    doc.setFillColor(239,243,248);doc.rect(left,y,right-left,9,"F");
+    doc.setFont("helvetica","bold");doc.setFontSize(8);doc.setTextColor(45,55,70);
+    doc.text("CLIENTE",left+2,y+6);doc.text("TELÉFONO",86,y+6);doc.text("DIRECCIÓN",112,y+6);doc.text("SALDO",right-2,y+6,{align:"right"});y+=12;
+  };
+  header();
+  doc.setFont("helvetica","normal");doc.setFontSize(9);doc.setTextColor(90,100,115);doc.text("Generado: "+generatedAt,left,y);y+=9;
+  doc.setFillColor(241,245,249);doc.roundedRect(left,y,right-left,22,2,2,"F");
+  doc.setFont("helvetica","normal");doc.setFontSize(8);doc.setTextColor(90,100,115);doc.text("TOTAL DE CARTERA PENDIENTE",left+4,y+7);
+  doc.setFont("helvetica","bold");doc.setFontSize(17);doc.setTextColor(20,45,82);doc.text(currency(total),left+4,y+16);
+  doc.setFont("helvetica","normal");doc.setFontSize(8);doc.setTextColor(90,100,115);doc.text(rows.length+" cliente(s) con saldo pendiente",right-4,y+13,{align:"right"});
+  y+=30;tableHeader();
+  if(!rows.length){doc.setFont("helvetica","normal");doc.setFontSize(10);doc.text("No hay cartera pendiente.",left,y+4);}
+  rows.forEach((customer,index)=>{
+    const name=doc.splitTextToSize(String(customer.full_name||"Cliente")+(customer.is_deleted?" (archivado)":""),65);
+    const phone=doc.splitTextToSize(String(customer.phone||"—"),23);
+    const address=doc.splitTextToSize(String(customer.address||"—"),38);
+    const rowHeight=Math.max(9,name.length*4,phone.length*4,address.length*4);
+    if(y+rowHeight+15>pageHeight-16){doc.setFont("helvetica","normal");doc.setFontSize(8);doc.setTextColor(120,130,145);doc.text("QUIMBAYOSPORT · Cartera pendiente",left,pageHeight-8);doc.addPage();header();tableHeader();}
+    if(index%2===0){doc.setFillColor(249,250,252);doc.rect(left,y-3,right-left,rowHeight+2,"F");}
+    doc.setFont("helvetica","normal");doc.setFontSize(8);doc.setTextColor(35,45,60);
+    doc.text(name,left+2,y+2);doc.text(phone,86,y+2);doc.text(address,112,y+2);
+    doc.setFont("helvetica","bold");doc.text(currency(customer.balance),right-2,y+2,{align:"right"});y+=rowHeight+2;
+  });
+  if(y+18>pageHeight-12){doc.addPage();header();}
+  doc.setDrawColor(170,180,192);doc.line(left,y+2,right,y+2);
+  doc.setFont("helvetica","bold");doc.setFontSize(10);doc.setTextColor(20,45,82);doc.text("TOTAL PENDIENTE: "+currency(total),right,y+10,{align:"right"});
+  const pages=doc.getNumberOfPages();
+  for(let page=1;page<=pages;page++){doc.setPage(page);doc.setFont("helvetica","normal");doc.setFontSize(8);doc.setTextColor(120,130,145);doc.text("Página "+page+" de "+pages,left,pageHeight-8);}
+  doc.save("Cartera-pendiente-QUIMBAYOSPORT-"+new Date().toISOString().slice(0,10)+".pdf");
 }
 async function sharePaymentReceipt(payment,sale,customers,payments=[]){
   const customer=customers.find(c=>c.id===sale.customer_id);
