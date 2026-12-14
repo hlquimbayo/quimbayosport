@@ -80,8 +80,13 @@ export default function App() {
     setBusy(false);
   }
   async function savePayment(e) {
-    e.preventDefault(); setBusy(true);
-    const {error:e2} = await supabase.from("payments").insert({sale_id:form.sale_id,amount:Number(form.amount),paid_at:form.paid_at?new Date(form.paid_at).toISOString():new Date().toISOString(),notes:form.notes||null});
+    e.preventDefault();
+    const sale = sales.find(s => s.id === form.sale_id);
+    const amount = Number(form.amount);
+    if (!sale || !Number.isFinite(amount) || amount <= 0) { setError("Selecciona una venta y escribe un valor de abono válido."); return; }
+    if (amount > due(sale)) { setError(`El abono no puede superar el saldo pendiente de ${money(due(sale))}.`); return; }
+    setBusy(true);
+    const {error:e2} = await supabase.from("payments").insert({sale_id:form.sale_id,amount,paid_at:form.paid_at?new Date(form.paid_at).toISOString():new Date().toISOString(),notes:form.notes||null});
     if(e2) setError(e2.message); else {setModal(""); await loadAll();}
     setBusy(false);
   }
@@ -152,7 +157,7 @@ export default function App() {
       {section==="ventas"&&<section className="panel"><div className="panel-head"><div><h3>Ventas y abonos</h3><p>Control de compras, pagos y saldos.</p></div><button className="primary" onClick={()=>openModal("venta")}><Plus size={17}/> Nueva venta</button></div>
         {selectedCustomer&&<div className="filter-note">Mostrando cuenta de <b>{selectedCustomer.full_name}</b><button className="text-btn" onClick={()=>setSelectedCustomer(null)}>Ver todas</button></div>}
         <div className="table-wrap"><table><thead><tr><th>Fecha</th><th>Cliente</th><th>Detalle</th><th>Total</th><th>Abonado</th><th>Saldo</th><th></th></tr></thead><tbody>
-          {sales.filter(s=>!selectedCustomer||s.customer_id===selectedCustomer.id).map(s=><tr key={s.id}><td>{new Date(s.sale_at).toLocaleDateString("es-CO")}</td><td>{customers.find(c=>c.id===s.customer_id)?.full_name||"—"}</td><td>{s.description}</td><td>{money(s.total_amount)}</td><td>{money(balances[s.id])}</td><td><b>{money(due(s))}</b></td><td><div className="actions"><button className="text-btn" onClick={()=>openModal("abono",{sale_id:s.id,amount:"",paid_at:localDateTime()})}>Abonar</button><button className="text-btn" onClick={()=>printReceipt(s,customers)}>Recibo</button></div></td></tr>)}
+          {sales.filter(s=>!selectedCustomer||s.customer_id===selectedCustomer.id).map(s=><tr key={s.id}><td>{new Date(s.sale_at).toLocaleDateString("es-CO")}</td><td>{customers.find(c=>c.id===s.customer_id)?.full_name||"—"}</td><td>{s.description}</td><td>{money(s.total_amount)}</td><td>{money(balances[s.id])}</td><td><b>{money(due(s))}</b></td><td><div className="actions"><button className="text-btn" onClick={()=>openModal("abono",{sale_id:s.id,amount:"",paid_at:localDateTime()})}>Abonar</button><button className="text-btn" onClick={()=>printReceipt(s,customers,payments)}>Estado de cuenta</button><button className="text-btn" onClick={()=>shareReceipt(s,customers,payments)}>WhatsApp</button></div></td></tr>)}
         </tbody></table></div>{!sales.length&&<Empty text="Aún no has registrado ventas."/>}</section>}
       {section==="gastos"&&<section className="panel"><div className="panel-head"><div><h3>Gastos</h3><p>Registra gastos del negocio.</p></div><button className="primary" onClick={()=>openModal("gasto")}><Plus size={17}/> Nuevo gasto</button></div><div className="table-wrap"><table><thead><tr><th>Fecha</th><th>Descripción</th><th>Categoría</th><th>Valor</th></tr></thead><tbody>{expenses.map(x=><tr key={x.id}><td>{new Date(x.expense_at).toLocaleString("es-CO")}</td><td>{x.description}</td><td>{x.category||"—"}</td><td><b>{money(x.amount)}</b></td></tr>)}</tbody></table></div>{!expenses.length&&<Empty text="No hay gastos registrados."/>}</section>}
       {section==="proveedores"&&<section className="panel"><div className="panel-head"><div><h3>Proveedores</h3><p>Contactos de tus proveedores.</p></div><button className="primary" onClick={()=>openModal("proveedor")}><Plus size={17}/> Nuevo proveedor</button></div>{suppliers.map(x=><div className="list-row" key={x.id}><div><b>{x.name}</b><small>{x.phone||"Sin teléfono"} · {x.address||"Sin dirección"}</small></div></div>)}{!suppliers.length&&<Empty text="Todavía no hay proveedores registrados."/>}</section>}
@@ -176,8 +181,22 @@ function Stat({label,value,icon}){return <div className="stat-card"><div classNa
 function Empty({text}){return <div className="empty">{text}</div>}
 function Field({label,value,onChange,type="text",required=false,min}){return <label className="field">{label}<input type={type} required={required} min={min} value={value} onChange={e=>onChange(e.target.value)}/></label>}
 function SelectField({label,value,onChange,options,required=false}){return <label className="field">{label}<select required={required} value={value} onChange={e=>onChange(e.target.value)}><option value="">Selecciona…</option>{options.map(([v,t])=><option key={v} value={v}>{t}</option>)}</select></label>}
-function printReceipt(sale,customers){
+function receiptText(sale,customers,payments){
   const customerName=customers.find(c=>c.id===sale.customer_id)?.full_name||"Cliente";
-  const html=`<html><head><title>Recibo QUIMBAYOSPORT</title><style>body{font:16px Arial;padding:36px;color:#18243a}.brand{font-size:24px;font-weight:bold;letter-spacing:2px}.water{position:fixed;top:42%;left:8%;font-size:46px;color:#edf0f5;transform:rotate(-28deg);z-index:-1;font-weight:bold}hr{border:0;border-top:1px solid #ddd;margin:24px 0}</style></head><body><div class="water">QUIMBAYOSPORT</div><div class="brand">QUIMBAYOSPORT</div><p>Recibo de venta</p><hr/><p>Fecha: ${new Date(sale.sale_at).toLocaleString("es-CO")}</p><p>Cliente: ${customerName}</p><p>Detalle: ${sale.description||"Venta"}</p><h2>Total: ${money(sale.total_amount)}</h2><p>Recibo informativo. Para constancia de abonos, registra el pago en la aplicación.</p><script>window.print()<\/script></body></html>`;
+  const related=payments.filter(p=>p.sale_id===sale.id).sort((a,b)=>new Date(a.paid_at)-new Date(b.paid_at));
+  const paid=related.reduce((sum,p)=>sum+Number(p.amount),0);
+  const balance=Math.max(0,Number(sale.total_amount)-paid);
+  const status=balance===0?"CANCELADA":"SALDO PENDIENTE";
+  const lines=related.length?related.map(p=>`• ${new Date(p.paid_at).toLocaleString("es-CO")}: ${money(p.amount)}`).join("\n"):"Sin abonos registrados";
+  return {customerName,paid,balance,status,lines,text:`QUIMBAYOSPORT\n${balance===0?"COMPROBANTE DE VENTA CANCELADA":"ESTADO DE CUENTA"}\nCliente: ${customerName}\nFecha de venta: ${new Date(sale.sale_at).toLocaleString("es-CO")}\nDetalle: ${sale.description||"Venta"}\nTotal: ${money(sale.total_amount)}\nAbonado: ${money(paid)}\nSaldo pendiente: ${money(balance)}\nEstado: ${status}\nAbonos:\n${lines}`};
+}
+function printReceipt(sale,customers,payments=[]){
+  const r=receiptText(sale,customers,payments);
+  const html=`<html><head><meta charset="UTF-8"><title>Comprobante QUIMBAYOSPORT</title><style>body{font:16px Arial;padding:36px;color:#18243a}.brand{font-size:24px;font-weight:bold;letter-spacing:2px}.water{position:fixed;top:42%;left:8%;font-size:46px;color:#edf0f5;transform:rotate(-28deg);z-index:-1;font-weight:bold}hr{border:0;border-top:1px solid #ddd;margin:24px 0}.total{font-size:20px;font-weight:bold}.history{white-space:pre-line;line-height:1.7}</style></head><body><div class="water">QUIMBAYOSPORT</div><div class="brand">QUIMBAYOSPORT</div><p>${r.balance===0?"Comprobante de venta cancelada":"Estado de cuenta y recibo"}</p><hr/><p>Fecha de venta: ${new Date(sale.sale_at).toLocaleString("es-CO")}</p><p>Cliente: ${r.customerName}</p><p>Detalle: ${sale.description||"Venta"}</p><p>Total: ${money(sale.total_amount)}</p><p>Abonado: ${money(r.paid)}</p><p class="total">Saldo pendiente: ${money(r.balance)}</p><p>Estado: ${r.status}</p><hr/><b>Historial de abonos</b><div class="history">${r.lines}</div><script>window.print()<\/script></body></html>`;
   const w=window.open("","_blank"); if(w){w.document.write(html);w.document.close();}
+}
+function shareReceipt(sale,customers,payments=[]){
+  const r=receiptText(sale,customers,payments);
+  const url=`https://wa.me/?text=${encodeURIComponent(r.text)}`;
+  window.open(url,"_blank","noopener,noreferrer");
 }
