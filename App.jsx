@@ -31,6 +31,7 @@ export default function App() {
   const [search,setSearch] = useState("");
   const [modal,setModal] = useState("");
   const [selectedCustomer,setSelectedCustomer] = useState(null);
+  const [statusBusy,setStatusBusy] = useState(null);
   const [form,setForm] = useState({});
   const [costUnlocked,setCostUnlocked] = useState(false);
   const [costPin,setCostPin] = useState("");
@@ -194,7 +195,11 @@ export default function App() {
     if (amount > due(sale)) { setError(`El abono no puede superar el saldo pendiente de ${money(due(sale))}.`); return; }
     setBusy(true);
     const {error:e2} = await supabase.from("payments").insert({sale_id:form.sale_id,amount,paid_at:form.paid_at?new Date(form.paid_at).toISOString():new Date().toISOString(),notes:form.notes||null});
-    if(e2) setError(e2.message); else {setModal(""); await loadAll();}
+    if(e2) setError(e2.message); else {
+      const {error:statusError} = await supabase.from("customers").update({payment_status:"al_dia"}).eq("id", sale.customer_id);
+      if(statusError) setError(`El abono se guardó, pero no se pudo actualizar el estado del cliente: ${statusError.message}`);
+      setModal(""); await loadAll();
+    }
     setBusy(false);
   }
   async function saveExpense(e) {
@@ -216,6 +221,13 @@ export default function App() {
     setBusy(false);
   }
   async function completeReminder(id,completed){const {error:e}=await supabase.from("reminders").update({completed}).eq("id",id);if(e)setError(e.message);else loadAll();}
+  async function setCustomerPaymentStatus(customer,status){
+    setStatusBusy(customer.id); setError("");
+    const {error:e}=await supabase.from("customers").update({payment_status:status}).eq("id",customer.id);
+    if(e) setError(`No se pudo actualizar el estado de ${customer.full_name}: ${e.message}`);
+    else await loadAll();
+    setStatusBusy(null);
+  }
   const balances = useMemo(() => {
     const paid = Object.fromEntries(sales.map(s=>[s.id,0]));
     payments.forEach(p=>paid[p.sale_id]=(paid[p.sale_id]||0)+Number(p.amount));
@@ -228,6 +240,7 @@ export default function App() {
   const selectedExpensesTotal = expenses.filter(x=>selectedExpenseIds.includes(x.id)).reduce((a,x)=>a+Number(x.amount),0);
   const todayProfit = sales.filter(s=>s.sale_at?.slice(0,10)===today()).reduce((a,s)=>a+Number(s.total_amount)-Number(s.cost_amount||0),0)-todayExpenses;
   const filtered = customers.filter(c=>!c.is_deleted&&`${c.full_name} ${c.phone||""} ${c.address||""}`.toLowerCase().includes(search.toLowerCase()));
+  const overdueCustomers = customers.filter(c=>!c.is_deleted&&c.payment_status==="atrasado");
 
   if(!supabase) return <div className="setup"><div className="brand-mark">Q</div><h1>QUIMBAYOSPORT</h1><p>Falta configurar la conexión segura con Supabase.</p><p>En Vercel agrega las variables <b>VITE_SUPABASE_URL</b> y <b>VITE_SUPABASE_ANON_KEY</b>.</p></div>;
   if(recoveryMode) return <main className="login-wrap"><form className="login-card" onSubmit={updateRecoveredPassword}>
@@ -249,13 +262,13 @@ export default function App() {
   </form></main>;
 
   const nav = [
-    ["inicio","Resumen",LayoutDashboard],["clientes","Clientes",Users],["ventas","Ventas y abonos",ShoppingBag],
+    ["inicio","Resumen",LayoutDashboard],["clientes","Clientes",Users],["atrasados","Clientes atrasados",Bell],["ventas","Ventas y abonos",ShoppingBag],
     ["gastos","Gastos",Wallet],["proveedores","Proveedores",Truck],["recordatorios","Encargos",Bell]
   ];
   const title = nav.find(n=>n[0]===section)?.[1] || "Resumen";
   return <div className="app-shell">
     <aside className={`sidebar ${mobileMenu?"show":""}`}><div className="side-brand"><div className="brand-mark small">Q</div><div><b>QUIMBAYOSPORT</b><small>Panel administrativo</small></div><button className="close-menu" onClick={()=>setMobileMenu(false)}><X/></button></div>
-      <nav>{nav.map(([id,label,Icon])=><button key={id} className={section===id?"nav-item active":"nav-item"} onClick={()=>{setSection(id);setMobileMenu(false);setSearch("");}}><Icon size={18}/>{label}</button>)}</nav>
+      <nav>{nav.map(([id,label,Icon])=><button key={id} className={section===id?"nav-item active":"nav-item"} onClick={()=>{setSection(id);setMobileMenu(false);setSearch("");}}><Icon size={18}/>{label}{id==="atrasados"&&overdueCustomers.length>0&&<span className="nav-count">{overdueCustomers.length}</span>}</button>)}</nav>
       <div className="side-bottom"><span>{session.user.email}</span><button className="nav-item" onClick={signOut}><LogOut size={18}/>Cerrar sesión</button></div>
     </aside>
     {mobileMenu&&<div className="scrim" onClick={()=>setMobileMenu(false)}/>}
@@ -269,9 +282,12 @@ export default function App() {
         </section></>}
       {section==="clientes"&&<section className="panel"><div className="panel-head"><div><h3>Clientes</h3><p>Registra y consulta tus clientes.</p></div><button className="primary" onClick={()=>openModal("cliente")}><Plus size={17}/> Nuevo cliente</button></div>
         <div className="searchbox"><Search size={18}/><input placeholder="Buscar por nombre, teléfono o dirección…" value={search} onChange={e=>setSearch(e.target.value)}/></div>
-        <div className="table-wrap"><table><thead><tr><th>Nombre</th><th>Teléfono</th><th>Dirección</th><th>Saldo pendiente</th><th>Acciones</th></tr></thead><tbody>
-          {filtered.map(c=><tr key={c.id}><td><b>{c.full_name}</b></td><td>{c.phone||"—"}</td><td>{c.address||"—"}</td><td>{money(sales.filter(s=>s.customer_id===c.id).reduce((a,s)=>a+due(s),0))}</td><td><div className="actions"><button className="text-btn" onClick={()=>{setSelectedCustomer(c);setSection("ventas");setSearch("");}}>Ver cuenta</button><button className="text-btn danger" disabled={busy} onClick={()=>deleteCustomer(c)}><Trash2 size={15}/> Eliminar</button></div></td></tr>)}
+        <div className="table-wrap"><table><thead><tr><th>Nombre</th><th>Teléfono</th><th>Dirección</th><th>Estado</th><th>Saldo pendiente</th><th>Acciones</th></tr></thead><tbody>
+          {filtered.map(c=><tr key={c.id}><td><b>{c.full_name}</b></td><td>{c.phone||"—"}</td><td>{c.address||"—"}</td><td><span className={c.payment_status==="atrasado"?"status-pill overdue":"status-pill current"}>{c.payment_status==="atrasado"?"ATRASADO":"AL DÍA"}</span></td><td>{money(sales.filter(s=>s.customer_id===c.id).reduce((a,s)=>a+due(s),0))}</td><td><div className="actions"><button className="text-btn" onClick={()=>{setSelectedCustomer(c);setSection("ventas");setSearch("");}}>Ver cuenta</button>{c.payment_status==="atrasado"?<button className="text-btn" disabled={statusBusy===c.id} onClick={()=>setCustomerPaymentStatus(c,"al_dia")}>Marcar al día</button>:<button className="text-btn danger" disabled={statusBusy===c.id} onClick={()=>setCustomerPaymentStatus(c,"atrasado")}>Marcar atrasado</button>}<button className="text-btn danger" disabled={busy} onClick={()=>deleteCustomer(c)}><Trash2 size={15}/> Eliminar</button></div></td></tr>)}
         </tbody></table></div>{!filtered.length&&<Empty text="No hay clientes que coincidan con la búsqueda."/>}</section>}
+      {section==="atrasados"&&<section className="panel overdue-panel"><div className="panel-head"><div><h3>Clientes atrasados</h3><p>Clientes que visitaste y no pudieron pagar o no estaban en casa.</p></div><span className="overdue-total">{overdueCustomers.length} pendiente(s)</span></div>
+        {overdueCustomers.length?overdueCustomers.map(customer=><div className="overdue-card" key={customer.id}><div className="overdue-card-main"><span className="status-pill overdue">ATRASADO</span><h3>{customer.full_name}</h3><p>{customer.address||"Sin dirección registrada"}{customer.phone?" · "+customer.phone:""}</p><strong>Saldo pendiente: {money(sales.filter(s=>s.customer_id===customer.id).reduce((sum,s)=>sum+due(s),0))}</strong></div><div className="overdue-actions"><button className="secondary" onClick={()=>{setSelectedCustomer(customer);setSection("ventas");}}>Ver cuenta</button><button className="primary" disabled={statusBusy===customer.id} onClick={()=>setCustomerPaymentStatus(customer,"al_dia")}>Marcar al día</button></div></div>):<div className="empty">¡Excelente! No tienes clientes marcados como atrasados.</div>}
+      </section>}
       {section==="ventas"&&<section className="panel"><div className="panel-head"><div><h3>Ventas y abonos</h3><p>Control de compras, pagos y saldos.</p></div><button className="primary" onClick={()=>openModal("venta",{sale_at:localDateTime()})}><Plus size={17}/> Nueva venta</button></div>
         {selectedCustomer&&<div className="filter-note">Mostrando cuenta de <b>{selectedCustomer.full_name}</b><button className="text-btn" onClick={()=>setSelectedCustomer(null)}>Ver todas</button></div>}
         <div className="table-wrap"><table><thead><tr><th>Fecha</th><th>Cliente</th><th>Detalle</th><th>Total</th><th>Abonado</th><th>Saldo</th><th></th></tr></thead><tbody>
