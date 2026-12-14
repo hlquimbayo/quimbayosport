@@ -14,6 +14,9 @@ export default function App() {
   const [email,setEmail] = useState("");
   const [password,setPassword] = useState("");
   const [showPass,setShowPass] = useState(false);
+  const [recoveryMode,setRecoveryMode] = useState(false);
+  const [recoverySent,setRecoverySent] = useState(false);
+  const [newPassword,setNewPassword] = useState("");
   const [error,setError] = useState("");
   const [busy,setBusy] = useState(false);
   const [section,setSection] = useState("inicio");
@@ -33,7 +36,7 @@ export default function App() {
   useEffect(() => {
     if (!supabase) return;
     supabase.auth.getSession().then(({data}) => setSession(data.session));
-    const {data:{subscription}} = supabase.auth.onAuthStateChange((_event,s) => setSession(s));
+    const {data:{subscription}} = supabase.auth.onAuthStateChange((event,s) => { setSession(s); if(event === "PASSWORD_RECOVERY") setRecoveryMode(true); });
     return () => subscription.unsubscribe();
   },[]);
   useEffect(() => { if(session) loadAll(); },[session]);
@@ -53,6 +56,21 @@ export default function App() {
       if(e) setError(`No se pudo cargar ${table}: ${e.message}`);
       else setter(data || []);
     }
+    setBusy(false);
+  }
+  async function sendPasswordRecovery(e) {
+    e.preventDefault(); setBusy(true); setError("");
+    const {error:e2} = await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo: window.location.origin });
+    if(e2) setError(`No se pudo enviar el enlace: ${e2.message}`);
+    else setRecoverySent(true);
+    setBusy(false);
+  }
+  async function updateRecoveredPassword(e) {
+    e.preventDefault(); setBusy(true); setError("");
+    if(newPassword.length < 8) { setError("La nueva contraseña debe tener al menos 8 caracteres."); setBusy(false); return; }
+    const {error:e2} = await supabase.auth.updateUser({ password: newPassword });
+    if(e2) setError(`No se pudo cambiar la contraseña: ${e2.message}`);
+    else { setRecoveryMode(false); setNewPassword(""); setPassword(""); setError(""); }
     setBusy(false);
   }
   async function signIn(e) {
@@ -124,12 +142,21 @@ export default function App() {
   const filtered = customers.filter(c=>`${c.full_name} ${c.phone||""} ${c.address||""}`.toLowerCase().includes(search.toLowerCase()));
 
   if(!supabase) return <div className="setup"><div className="brand-mark">Q</div><h1>QUIMBAYOSPORT</h1><p>Falta configurar la conexión segura con Supabase.</p><p>En Vercel agrega las variables <b>VITE_SUPABASE_URL</b> y <b>VITE_SUPABASE_ANON_KEY</b>.</p></div>;
-  if(!session) return <main className="login-wrap"><form className="login-card" onSubmit={signIn}>
+  if(recoveryMode) return <main className="login-wrap"><form className="login-card" onSubmit={updateRecoveredPassword}>
+    <div className="brand-mark">Q</div><p className="eyebrow">RECUPERAR ACCESO</p><h1>QUIMBAYOSPORT</h1><p className="muted">Crea una contraseña nueva para tu cuenta.</p>
+    {error&&<div className="alert">{error}</div>}
+    <label>Nueva contraseña<div className="password-field"><input type={showPass?"text":"password"} required minLength="8" value={newPassword} onChange={e=>setNewPassword(e.target.value)} placeholder="Mínimo 8 caracteres"/><button type="button" className="icon-btn" onClick={()=>setShowPass(!showPass)}>{showPass?<EyeOff size={18}/>:<Eye size={18}/>}</button></div></label>
+    <button className="primary full" disabled={busy}>{busy?"Guardando…":"Guardar nueva contraseña"}</button>
+  </form></main>;
+  if(!session) return <main className="login-wrap"><form className="login-card" onSubmit={recoverySent?undefined:signIn}>
     <div className="brand-mark">Q</div><p className="eyebrow">ADMINISTRACIÓN COMERCIAL</p><h1>QUIMBAYOSPORT</h1><p className="muted">Ingresa para administrar tu negocio.</p>
     {error&&<div className="alert">{error}</div>}
+    {recoverySent ? <><p className="muted">Si el correo está registrado, recibirás un enlace para crear una contraseña nueva. Revisa también la carpeta de spam.</p><button type="button" className="secondary full" onClick={()=>{setRecoverySent(false);setError("");}}>Volver al ingreso</button></> : <>
     <label>Correo electrónico<input type="email" required value={email} onChange={e=>setEmail(e.target.value)} placeholder="tu correo"/></label>
     <label>Contraseña<div className="password-field"><input type={showPass?"text":"password"} required value={password} onChange={e=>setPassword(e.target.value)} placeholder="Tu contraseña"/><button type="button" className="icon-btn" onClick={()=>setShowPass(!showPass)}>{showPass?<EyeOff size={18}/>:<Eye size={18}/>}</button></div></label>
     <button className="primary full" disabled={busy}>{busy?"Ingresando…":"Ingresar"}</button>
+    <button type="button" className="text-btn" disabled={busy||!email.trim()} onClick={sendPasswordRecovery}>¿Olvidaste tu contraseña? Enviar enlace al correo</button>
+    </>}
     <small>Acceso privado. No compartas tu contraseña.</small>
   </form></main>;
 
