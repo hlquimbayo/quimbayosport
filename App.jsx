@@ -32,6 +32,14 @@ export default function App() {
   const [modal,setModal] = useState("");
   const [selectedCustomer,setSelectedCustomer] = useState(null);
   const [form,setForm] = useState({});
+  const [customerPendingDelete,setCustomerPendingDelete] = useState(null);
+  const [deleteCountdown,setDeleteCountdown] = useState(5);
+  useEffect(() => {
+    if (!customerPendingDelete) return;
+    setDeleteCountdown(5);
+    const timer = window.setInterval(() => setDeleteCountdown(value => Math.max(0, value - 1)), 1000);
+    return () => window.clearInterval(timer);
+  }, [customerPendingDelete]);
 
   useEffect(() => {
     if (!supabase) return;
@@ -143,21 +151,19 @@ export default function App() {
     if(e2) setError(e2.message); else {setModal(""); await loadAll();}
     setBusy(false);
   }
-  async function deleteCustomer(customer) {
-    const hasSales = sales.some(s => s.customer_id === customer.id);
-    const hasReminders = reminders.some(r => r.customer_id === customer.id);
-    if (hasSales || hasReminders) {
-      setError(hasSales
-        ? "No se puede eliminar este cliente porque tiene ventas o abonos asociados. Conservamos esos registros para proteger tu historial financiero."
-        : "No se puede eliminar este cliente porque tiene encargos asociados. Elimina primero sus encargos.");
-      return;
-    }
-    if (!window.confirm(`¿Seguro que deseas eliminar al cliente "${customer.full_name}"? Esta acción no se puede deshacer.`)) return;
+  function deleteCustomer(customer) {
+    setError("");
+    setCustomerPendingDelete(customer);
+  }
+  async function confirmDeleteCustomer() {
+    if (!customerPendingDelete || deleteCountdown > 0 || busy) return;
+    const customer = customerPendingDelete;
     setBusy(true); setError("");
     const {error:e} = await supabase.from("customers").delete().eq("id", customer.id);
     if (e) setError(`No se pudo eliminar el cliente: ${e.message}`);
     else {
       if (selectedCustomer?.id === customer.id) setSelectedCustomer(null);
+      setCustomerPendingDelete(null);
       await loadAll();
     }
     setBusy(false);
@@ -269,6 +275,14 @@ export default function App() {
       {section==="recordatorios"&&<section className="panel"><div className="panel-head"><div><h3>Encargos y recordatorios</h3><p>Seguimiento de pendientes por cliente.</p></div><button className="primary" onClick={()=>openModal("recordatorio")}><Plus size={17}/> Nuevo encargo</button></div>{reminders.map(r=><div className="list-row" key={r.id}><div><b className={r.completed?"done":""}>{r.title}</b><small>{customers.find(c=>c.id===r.customer_id)?.full_name||"General"} · {r.remind_at?new Date(r.remind_at).toLocaleString("es-CO"):"Sin fecha"}{r.details?` · ${r.details}`:""}</small></div><label className="checkline"><input type="checkbox" checked={r.completed} onChange={e=>completeReminder(r.id,e.target.checked)}/> Hecho</label></div>)}{!reminders.length&&<Empty text="No hay encargos pendientes."/>}</section>}
       <footer>QUIMBAYOSPORT · Tus datos se guardan en tu base de datos privada.</footer>
     </main>
+    {customerPendingDelete&&<div className="modal-backdrop" role="presentation"><section className="modal" role="alertdialog" aria-modal="true" aria-labelledby="delete-customer-title">
+      <div className="modal-head"><h3 id="delete-customer-title">Advertencia: eliminar cliente</h3><button type="button" className="icon-btn" disabled={busy} onClick={()=>setCustomerPendingDelete(null)}><X/></button></div>
+      <p>Vas a eliminar a <b>{customerPendingDelete.full_name}</b> de la lista de clientes.</p>
+      <p>Este cliente tiene <b>{sales.filter(s=>s.customer_id===customerPendingDelete.id).length} venta(s)</b> y un saldo pendiente de <b>{money(sales.filter(s=>s.customer_id===customerPendingDelete.id).reduce((sum,s)=>sum+due(s),0))}</b>.</p>
+      <div className="alert">Las ventas y los abonos se conservarán, pero quedarán sin nombre de cliente y el saldo dejará de aparecer en su cuenta. Los encargos asociados a este cliente se eliminarán. Esta acción no se puede deshacer.</div>
+      <p className="hint">Lee la advertencia. Podrás confirmar en {deleteCountdown} segundo(s).</p>
+      <div className="modal-actions"><button type="button" className="secondary" disabled={busy} onClick={()=>setCustomerPendingDelete(null)}>Cancelar</button><button type="button" className="primary" disabled={busy||deleteCountdown>0} onClick={confirmDeleteCustomer}>{busy?"Eliminando…":deleteCountdown>0?`Espera ${deleteCountdown} s`:"Confirmar eliminación"}</button></div>
+    </section></div>}
     {modal&&<div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setModal("");}}><form className="modal" onSubmit={modal==="cliente"?saveCustomer:modal==="venta"?saveSale:modal==="abono"?savePayment:modal==="gasto"?saveExpense:modal==="proveedor"?saveSupplier:saveReminder}>
       <div className="modal-head"><h3>{({cliente:"Nuevo cliente",venta:"Registrar venta",abono:"Registrar abono",gasto:"Registrar gasto",proveedor:"Nuevo proveedor",recordatorio:"Nuevo encargo"})[modal]}</h3><button type="button" className="icon-btn" onClick={()=>setModal("")}><X/></button></div>
       {modal==="cliente"&&<><Field label="Nombre completo" required value={form.full_name||""} onChange={v=>setForm({...form,full_name:v})}/><Field label="Teléfono" value={form.phone||""} onChange={v=>setForm({...form,phone:v})}/><Field label="Dirección" value={form.address||""} onChange={v=>setForm({...form,address:v})}/><Field label="Notas" value={form.notes||""} onChange={v=>setForm({...form,notes:v})}/></>}
