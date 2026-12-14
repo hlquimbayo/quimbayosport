@@ -35,9 +35,65 @@ export default function App() {
 
   useEffect(() => {
     if (!supabase) return;
-    supabase.auth.getSession().then(({data}) => setSession(data.session));
-    const {data:{subscription}} = supabase.auth.onAuthStateChange((event,s) => { setSession(s); if(event === "PASSWORD_RECOVERY") setRecoveryMode(true); });
-    return () => subscription.unsubscribe();
+    const hiddenKey = "quimbayosport_hidden_at";
+    const activeKey = "quimbayosport_last_active";
+    let mounted = true;
+    let signingOut = false;
+    const signOutForInactivity = async () => {
+      if (signingOut) return;
+      signingOut = true;
+      localStorage.removeItem(hiddenKey);
+      localStorage.removeItem(activeKey);
+      await supabase.auth.signOut({ scope: "local" });
+      if (mounted) setSession(null);
+    };
+    const checkExpiredSession = async () => {
+      const hiddenAt = Number(localStorage.getItem(hiddenKey) || 0);
+      const lastActive = Number(localStorage.getItem(activeKey) || 0);
+      const expired = (hiddenAt > 0 && Date.now() - hiddenAt > 30000) ||
+        (!hiddenAt && lastActive > 0 && Date.now() - lastActive > 30000);
+      if (expired) {
+        await signOutForInactivity();
+        return true;
+      }
+      localStorage.removeItem(hiddenKey);
+      return false;
+    };
+    const initialize = async () => {
+      const expired = await checkExpiredSession();
+      if (!mounted || expired) return;
+      const {data} = await supabase.auth.getSession();
+      if (mounted) setSession(data.session);
+    };
+    initialize();
+    const {data:{subscription}} = supabase.auth.onAuthStateChange((event,s) => {
+      setSession(s);
+      if(event === "PASSWORD_RECOVERY") setRecoveryMode(true);
+    });
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "hidden") {
+        localStorage.setItem(hiddenKey, String(Date.now()));
+      } else {
+        const hiddenAt = Number(localStorage.getItem(hiddenKey) || 0);
+        if (hiddenAt > 0 && Date.now() - hiddenAt > 30000) signOutForInactivity();
+        else {
+          localStorage.removeItem(hiddenKey);
+          localStorage.setItem(activeKey, String(Date.now()));
+        }
+      }
+    };
+    const heartbeat = window.setInterval(() => {
+      if (document.visibilityState === "visible") localStorage.setItem(activeKey, String(Date.now()));
+    }, 5000);
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    window.addEventListener("pagehide", () => localStorage.setItem(hiddenKey, String(Date.now())));
+    localStorage.setItem(activeKey, String(Date.now()));
+    return () => {
+      mounted = false;
+      window.clearInterval(heartbeat);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      subscription.unsubscribe();
+    };
   },[]);
   useEffect(() => { if(session) loadAll(); },[session]);
 
