@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { createClient } from "@supabase/supabase-js";
-import { Users, ShoppingBag, Wallet, Truck, Bell, LogOut, Plus, Search, Eye, EyeOff, Menu, X, Printer, RefreshCw, LayoutDashboard, ReceiptText } from "lucide-react";
+import { Users, ShoppingBag, Wallet, Truck, Bell, LogOut, Plus, Search, Eye, EyeOff, Menu, X, Printer, RefreshCw, LayoutDashboard, ReceiptText, Trash2 } from "lucide-react";
 
 const URL = import.meta.env.VITE_SUPABASE_URL;
 const KEY = import.meta.env.VITE_SUPABASE_ANON_KEY;
@@ -143,11 +143,30 @@ export default function App() {
     if(e2) setError(e2.message); else {setModal(""); await loadAll();}
     setBusy(false);
   }
+  async function deleteCustomer(customer) {
+    const hasSales = sales.some(s => s.customer_id === customer.id);
+    const hasReminders = reminders.some(r => r.customer_id === customer.id);
+    if (hasSales || hasReminders) {
+      setError(hasSales
+        ? "No se puede eliminar este cliente porque tiene ventas o abonos asociados. Conservamos esos registros para proteger tu historial financiero."
+        : "No se puede eliminar este cliente porque tiene encargos asociados. Elimina primero sus encargos.");
+      return;
+    }
+    if (!window.confirm(`¿Seguro que deseas eliminar al cliente "${customer.full_name}"? Esta acción no se puede deshacer.`)) return;
+    setBusy(true); setError("");
+    const {error:e} = await supabase.from("customers").delete().eq("id", customer.id);
+    if (e) setError(`No se pudo eliminar el cliente: ${e.message}`);
+    else {
+      if (selectedCustomer?.id === customer.id) setSelectedCustomer(null);
+      await loadAll();
+    }
+    setBusy(false);
+  }
   async function saveSale(e) {
     e.preventDefault(); setBusy(true);
     const {error:e2} = await supabase.from("sales").insert({
       customer_id:form.customer_id,description:form.description||"Venta",
-      total_amount:Number(form.total_amount),cost_amount:Number(form.cost_amount||0),
+      total_amount:Number(form.total_amount),cost_amount:0,
       payment_mode:form.payment_mode||"semanales",sale_at:form.sale_at?new Date(form.sale_at).toISOString():new Date().toISOString(),
       next_payment_date:form.next_payment_date||null,notes:form.notes||null
     });
@@ -230,15 +249,15 @@ export default function App() {
     <main className="main-area"><header className="topbar"><button className="icon-btn mobile-toggle" onClick={()=>setMobileMenu(true)}><Menu/></button><div><span className="eyebrow">QUIMBAYOSPORT</span><h2>{title}</h2></div><button className="icon-btn" onClick={loadAll} title="Actualizar"><RefreshCw size={18}/></button></header>
       {error&&<div className="alert page-alert">{error}<button onClick={()=>setError("")}>×</button></div>}
       {section==="inicio"&&<><div className="welcome"><div><h1>Bienvenido</h1><p>Este es el resumen de tu negocio.</p></div><span className="date-pill">{new Date().toLocaleDateString("es-CO",{weekday:"long",day:"numeric",month:"long"})}</span></div>
-        <div className="stats-grid"><Stat label="Clientes registrados" value={customers.length} icon={<Users/>}/><Stat label="Ventas de hoy" value={money(todaySales)} icon={<ShoppingBag/>}/><Stat label="Gastos de hoy" value={money(todayExpenses)} icon={<Wallet/>}/><Stat label="Utilidad estimada hoy" value={money(todayProfit)} icon={<ReceiptText/>}/></div>
+        <div className="stats-grid"><Stat label="Clientes registrados" value={customers.length} icon={<Users/>}/><Stat label="Ventas de hoy" value={money(todaySales)} icon={<ShoppingBag/>}/><Stat label="Gastos de hoy" value={money(todayExpenses)} icon={<Wallet/>}/><Stat label="Ventas menos gastos hoy" value={money(todayProfit)} icon={<ReceiptText/>}/></div>
         <section className="panel"><div className="panel-head"><div><h3>Actividad reciente</h3><p>Últimas ventas registradas</p></div><button className="text-btn" onClick={()=>setSection("ventas")}>Ver ventas</button></div>
           {sales.slice(0,5).map(s=><div className="list-row" key={s.id}><div><b>{customers.find(c=>c.id===s.customer_id)?.full_name||"Cliente"}</b><small>{new Date(s.sale_at).toLocaleString("es-CO")}</small></div><strong>{money(s.total_amount)}</strong></div>)}
           {!sales.length&&<Empty text="Todavía no hay ventas registradas."/>}
         </section></>}
       {section==="clientes"&&<section className="panel"><div className="panel-head"><div><h3>Clientes</h3><p>Registra y consulta tus clientes.</p></div><button className="primary" onClick={()=>openModal("cliente")}><Plus size={17}/> Nuevo cliente</button></div>
         <div className="searchbox"><Search size={18}/><input placeholder="Buscar por nombre, teléfono o dirección…" value={search} onChange={e=>setSearch(e.target.value)}/></div>
-        <div className="table-wrap"><table><thead><tr><th>Nombre</th><th>Teléfono</th><th>Dirección</th><th>Saldo pendiente</th><th></th></tr></thead><tbody>
-          {filtered.map(c=><tr key={c.id}><td><b>{c.full_name}</b></td><td>{c.phone||"—"}</td><td>{c.address||"—"}</td><td>{money(sales.filter(s=>s.customer_id===c.id).reduce((a,s)=>a+due(s),0))}</td><td><button className="text-btn" onClick={()=>{setSelectedCustomer(c);setSection("ventas");setSearch("");}}>Ver cuenta</button></td></tr>)}
+        <div className="table-wrap"><table><thead><tr><th>Nombre</th><th>Teléfono</th><th>Dirección</th><th>Saldo pendiente</th><th>Acciones</th></tr></thead><tbody>
+          {filtered.map(c=><tr key={c.id}><td><b>{c.full_name}</b></td><td>{c.phone||"—"}</td><td>{c.address||"—"}</td><td>{money(sales.filter(s=>s.customer_id===c.id).reduce((a,s)=>a+due(s),0))}</td><td><div className="actions"><button className="text-btn" onClick={()=>{setSelectedCustomer(c);setSection("ventas");setSearch("");}}>Ver cuenta</button><button className="text-btn danger" disabled={busy} onClick={()=>deleteCustomer(c)}><Trash2 size={15}/> Eliminar</button></div></td></tr>)}
         </tbody></table></div>{!filtered.length&&<Empty text="No hay clientes que coincidan con la búsqueda."/>}</section>}
       {section==="ventas"&&<section className="panel"><div className="panel-head"><div><h3>Ventas y abonos</h3><p>Control de compras, pagos y saldos.</p></div><button className="primary" onClick={()=>openModal("venta",{sale_at:localDateTime()})}><Plus size={17}/> Nueva venta</button></div>
         {selectedCustomer&&<div className="filter-note">Mostrando cuenta de <b>{selectedCustomer.full_name}</b><button className="text-btn" onClick={()=>setSelectedCustomer(null)}>Ver todas</button></div>}
@@ -253,7 +272,7 @@ export default function App() {
     {modal&&<div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setModal("");}}><form className="modal" onSubmit={modal==="cliente"?saveCustomer:modal==="venta"?saveSale:modal==="abono"?savePayment:modal==="gasto"?saveExpense:modal==="proveedor"?saveSupplier:saveReminder}>
       <div className="modal-head"><h3>{({cliente:"Nuevo cliente",venta:"Registrar venta",abono:"Registrar abono",gasto:"Registrar gasto",proveedor:"Nuevo proveedor",recordatorio:"Nuevo encargo"})[modal]}</h3><button type="button" className="icon-btn" onClick={()=>setModal("")}><X/></button></div>
       {modal==="cliente"&&<><Field label="Nombre completo" required value={form.full_name||""} onChange={v=>setForm({...form,full_name:v})}/><Field label="Teléfono" value={form.phone||""} onChange={v=>setForm({...form,phone:v})}/><Field label="Dirección" value={form.address||""} onChange={v=>setForm({...form,address:v})}/><Field label="Notas" value={form.notes||""} onChange={v=>setForm({...form,notes:v})}/></>}
-      {modal==="venta"&&<><SelectField label="Cliente" required value={form.customer_id||""} onChange={v=>setForm({...form,customer_id:v})} options={customers.map(c=>[c.id,c.full_name])}/><Field label="Descripción" value={form.description||"Venta"} onChange={v=>setForm({...form,description:v})}/><Field label="Valor total" required type="number" min="1" value={form.total_amount||""} onChange={v=>setForm({...form,total_amount:v})}/><Field label="Costo de la mercancía" type="number" min="0" value={form.cost_amount||""} onChange={v=>setForm({...form,cost_amount:v})}/><Field label="Fecha y hora de la venta" type="datetime-local" required value={form.sale_at||localDateTime()} onChange={v=>setForm({...form,sale_at:v})}/><p className="hint">Si es una venta anterior, cambia aquí la fecha y hora en que realmente se realizó.</p><SelectField label="Modalidad de pago" value={form.payment_mode||"semanales"} onChange={v=>setForm({...form,payment_mode:v})} options={[["semanales","Semanales"],["quincenal","Quincenal"],["contado","De contado"]]}/><Field label="Próxima fecha de pago" type="date" value={form.next_payment_date||""} onChange={v=>setForm({...form,next_payment_date:v})}/></>}
+      {modal==="venta"&&<><SelectField label="Cliente" required value={form.customer_id||""} onChange={v=>setForm({...form,customer_id:v})} options={customers.map(c=>[c.id,c.full_name])}/><Field label="Descripción" value={form.description||"Venta"} onChange={v=>setForm({...form,description:v})}/><Field label="Valor total" required type="number" min="1" value={form.total_amount||""} onChange={v=>setForm({...form,total_amount:v})}/><Field label="Fecha y hora de la venta" type="datetime-local" required value={form.sale_at||localDateTime()} onChange={v=>setForm({...form,sale_at:v})}/><p className="hint">Si es una venta anterior, cambia aquí la fecha y hora en que realmente se realizó.</p><SelectField label="Modalidad de pago" value={form.payment_mode||"semanales"} onChange={v=>setForm({...form,payment_mode:v})} options={[["semanales","Semanales"],["quincenal","Quincenal"],["contado","De contado"]]}/><Field label="Próxima fecha de pago" type="date" value={form.next_payment_date||""} onChange={v=>setForm({...form,next_payment_date:v})}/></>}
       {modal==="abono"&&<><SelectField label="Venta" required value={form.sale_id||""} onChange={v=>setForm({...form,sale_id:v})} options={sales.filter(s=>due(s)>0).map(s=>[s.id,`${customers.find(c=>c.id===s.customer_id)?.full_name||"Cliente"} · saldo ${money(due(s))}`])}/><Field label="Valor del abono" required type="number" min="1" value={form.amount||""} onChange={v=>setForm({...form,amount:v})}/><Field label="Fecha y hora del abono" type="datetime-local" value={form.paid_at||localDateTime()} onChange={v=>setForm({...form,paid_at:v})}/><Field label="Observaciones" value={form.notes||""} onChange={v=>setForm({...form,notes:v})}/></>}
       {modal==="gasto"&&<><Field label="Descripción" required value={form.description||""} onChange={v=>setForm({...form,description:v})}/><Field label="Valor" required type="number" min="1" value={form.amount||""} onChange={v=>setForm({...form,amount:v})}/><Field label="Categoría" value={form.category||""} onChange={v=>setForm({...form,category:v})}/><Field label="Fecha y hora" type="datetime-local" value={form.expense_at||localDateTime()} onChange={v=>setForm({...form,expense_at:v})}/></>}
       {modal==="proveedor"&&<><Field label="Nombre" required value={form.name||""} onChange={v=>setForm({...form,name:v})}/><Field label="Teléfono" value={form.phone||""} onChange={v=>setForm({...form,phone:v})}/><Field label="Dirección" value={form.address||""} onChange={v=>setForm({...form,address:v})}/><Field label="Notas" value={form.notes||""} onChange={v=>setForm({...form,notes:v})}/></>}
