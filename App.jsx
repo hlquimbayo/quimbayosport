@@ -290,8 +290,8 @@ export default function App() {
       </section>}
       {section==="ventas"&&<section className="panel"><div className="panel-head"><div><h3>Ventas y abonos</h3><p>Control de compras, pagos y saldos.</p></div><button className="primary" onClick={()=>openModal("venta",{sale_at:localDateTime()})}><Plus size={17}/> Nueva venta</button></div>
         {selectedCustomer&&<div className="filter-note">Mostrando cuenta de <b>{selectedCustomer.full_name}</b><button className="text-btn" onClick={()=>setSelectedCustomer(null)}>Ver todas</button></div>}
-        <div className="table-wrap"><table><thead><tr><th>Fecha</th><th>Cliente</th><th>Detalle</th><th>Total</th><th>Abonado</th><th>Saldo</th><th></th></tr></thead><tbody>
-          {sales.filter(s=>!selectedCustomer||s.customer_id===selectedCustomer.id).map(s=><tr key={s.id}><td>{new Date(s.sale_at).toLocaleDateString("es-CO")}</td><td>{customers.find(c=>c.id===s.customer_id)?.full_name||"—"}</td><td>{s.description}</td><td>{money(s.total_amount)}</td><td>{money(balances[s.id])}</td><td><b>{money(due(s))}</b></td><td><div className="actions"><button className="text-btn" onClick={()=>openModal("abono",{sale_id:s.id,amount:"",paid_at:localDateTime()})}>Abonar</button><button className="text-btn" onClick={()=>printReceipt(s,customers,payments)}>Estado de cuenta</button><button className="text-btn" onClick={()=>shareReceipt(s,customers,payments)}>WhatsApp</button></div></td></tr>)}
+        <div className="table-wrap"><table><thead><tr><th>Fecha</th><th>Cliente</th><th>Detalle</th><th>Total</th><th>Abonado</th><th>Saldo</th><th>Recibos de abonos</th><th></th></tr></thead><tbody>
+          {sales.filter(s=>!selectedCustomer||s.customer_id===selectedCustomer.id).map(s=><tr key={s.id}><td>{new Date(s.sale_at).toLocaleDateString("es-CO")}</td><td>{customers.find(c=>c.id===s.customer_id)?.full_name||"—"}</td><td>{s.description}</td><td>{money(s.total_amount)}</td><td>{money(balances[s.id])}</td><td><b>{money(due(s))}</b></td><td>{payments.filter(p=>p.sale_id===s.id).length?<div className="actions" style={{display:"flex",flexDirection:"column",alignItems:"flex-start",gap:"6px"}}>{payments.filter(p=>p.sale_id===s.id).sort((a,b)=>new Date(b.paid_at)-new Date(a.paid_at)).map(p=><div key={p.id} style={{display:"flex",alignItems:"center",gap:"8px",flexWrap:"wrap"}}><span>{new Date(p.paid_at).toLocaleDateString("es-CO")} · {money(p.amount)}</span><button type="button" className="text-btn" onClick={()=>sharePaymentReceipt(p,s,customers,payments)}>Compartir recibo</button></div>)}</div>:<span className="muted">Sin abonos</span>}</td><td><div className="actions"><button className="text-btn" onClick={()=>openModal("abono",{sale_id:s.id,amount:"",paid_at:localDateTime()})}>Abonar</button><button className="text-btn" onClick={()=>printReceipt(s,customers,payments)}>Estado de cuenta</button><button className="text-btn" onClick={()=>shareReceipt(s,customers,payments)}>WhatsApp</button></div></td></tr>)}
         </tbody></table></div>{!sales.length&&<Empty text="Aún no has registrado ventas."/>}</section>}
       {section==="gastos"&&<section className="panel"><div className="panel-head"><div><h3>Gastos</h3><p>Control diario, mensual y selección de varios gastos.</p></div><button className="primary" onClick={()=>openModal("gasto")}><Plus size={17}/> Nuevo gasto</button></div><div className="stats-grid"><Stat label="Gastos de hoy" value={money(todayExpenses)} icon={<Wallet/>}/><Stat label="Gastos de este mes" value={money(monthExpenses)} icon={<ReceiptText/>}/></div><div className="filter-note">Seleccionados: <b>{selectedExpenseIds.length}</b> · Total seleccionado: <b>{money(selectedExpensesTotal)}</b><button className="text-btn" onClick={()=>setSelectedExpenseIds([])}>Limpiar selección</button></div><div className="table-wrap"><table><thead><tr><th>Elegir</th><th>Fecha</th><th>Descripción</th><th>Categoría</th><th>Valor</th></tr></thead><tbody>{expenses.map(x=><tr key={x.id}><td><input type="checkbox" checked={selectedExpenseIds.includes(x.id)} onChange={e=>setSelectedExpenseIds(ids=>e.target.checked?[...ids,x.id]:ids.filter(id=>id!==x.id))}/></td><td>{new Date(x.expense_at).toLocaleString("es-CO")}</td><td>{x.description}</td><td>{x.category||"—"}</td><td><b>{money(x.amount)}</b></td></tr>)}</tbody></table></div>{!expenses.length&&<Empty text="No hay gastos registrados."/>}</section>}
       {section==="proveedores"&&<section className="panel"><div className="panel-head"><div><h3>Proveedores</h3><p>Contactos de tus proveedores.</p></div><button className="primary" onClick={()=>openModal("proveedor")}><Plus size={17}/> Nuevo proveedor</button></div>{suppliers.map(x=><div className="list-row" key={x.id}><div><b>{x.name}</b><small>{x.phone||"Sin teléfono"} · {x.address||"Sin dirección"}</small></div></div>)}{!suppliers.length&&<Empty text="Todavía no hay proveedores registrados."/>}</section>}
@@ -336,6 +336,25 @@ function printReceipt(sale,customers,payments=[]){
   const r=receiptText(sale,customers,payments);
   const html=`<html><head><meta charset="UTF-8"><title>Comprobante QUIMBAYOSPORT</title><style>body{font:16px Arial;padding:36px;color:#18243a}.brand{font-size:24px;font-weight:bold;letter-spacing:2px}.water{position:fixed;top:42%;left:8%;font-size:46px;color:#edf0f5;transform:rotate(-28deg);z-index:-1;font-weight:bold}hr{border:0;border-top:1px solid #ddd;margin:24px 0}.total{font-size:20px;font-weight:bold}.history{white-space:pre-line;line-height:1.7}</style></head><body><div class="water">QUIMBAYOSPORT</div><div class="brand">QUIMBAYOSPORT</div><p>${r.balance===0?"Comprobante de venta cancelada":"Estado de cuenta y recibo"}</p><hr/><p>Fecha de venta: ${new Date(sale.sale_at).toLocaleString("es-CO")}</p><p>Cliente: ${r.customerName}</p><p>Detalle: ${sale.description||"Venta"}</p><p>Total: ${money(sale.total_amount)}</p><p>Abonado: ${money(r.paid)}</p><p class="total">Saldo pendiente: ${money(r.balance)}</p><p>Estado: ${r.status}</p><hr/><b>Historial de abonos</b><div class="history">${r.lines}</div><script>window.print()<\/script></body></html>`;
   const w=window.open("","_blank"); if(w){w.document.write(html);w.document.close();}
+}
+function sharePaymentReceipt(payment,sale,customers,payments=[]){
+  const customerName=customers.find(c=>c.id===sale.customer_id)?.full_name||"Cliente";
+  const related=payments.filter(p=>p.sale_id===sale.id).sort((a,b)=>new Date(a.paid_at)-new Date(b.paid_at));
+  const paidToDate=related.filter(p=>new Date(p.paid_at)<=new Date(payment.paid_at)).reduce((sum,p)=>sum+Number(p.amount),0);
+  const balance=Math.max(0,Number(sale.total_amount)-paidToDate);
+  const receipt=`QUIMBAYOSPORT
+RECIBO DE ABONO
+Cliente: ${customerName}
+Fecha y hora: ${new Date(payment.paid_at).toLocaleString("es-CO")}
+Concepto: Abono a ${sale.description||"venta"}
+Valor recibido: ${money(payment.amount)}
+Total de la venta: ${money(sale.total_amount)}
+Total abonado hasta este pago: ${money(paidToDate)}
+Saldo pendiente después de este abono: ${money(balance)}
+Observaciones: ${payment.notes||"—"}
+
+Gracias por tu pago.`;
+  window.open(`https://wa.me/?text=${encodeURIComponent(receipt)}`,"_blank","noopener,noreferrer");
 }
 function shareReceipt(sale,customers,payments=[]){
   const r=receiptText(sale,customers,payments);
