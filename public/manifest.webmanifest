@@ -1,0 +1,14 @@
+{
+  "name": "QUIMBAYOSPORT",
+  "short_name": "QUIMBAYOSPORT",
+  "description": "Administración de clientes, ventas, abonos y gastos.",
+  "lang": "es-CO",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#101b31",
+  "theme_color": "#101b31",
+  "icons": [
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}
