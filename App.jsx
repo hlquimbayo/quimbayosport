@@ -193,7 +193,9 @@ export default function App() {
   }
   async function signIn(e) {
     e.preventDefault(); setBusy(true); setError("");
-    const {error:e2} = await supabase.auth.signInWithPassword({email:email.trim(),password});
+    const submittedPassword = password;
+    setPassword("");
+    const {error:e2} = await supabase.auth.signInWithPassword({email:email.trim(),password:submittedPassword});
     if(e2) setError("No se pudo ingresar. Revisa el correo y la contraseña.");
     setBusy(false);
   }
@@ -351,12 +353,12 @@ export default function App() {
     <label>Nueva contraseña<div className="password-field"><input type={showPass?"text":"password"} required minLength="8" value={newPassword} onChange={e=>setNewPassword(e.target.value)} placeholder="Mínimo 8 caracteres"/><button type="button" className="icon-btn" onClick={()=>setShowPass(!showPass)}>{showPass?<EyeOff size={18}/>:<Eye size={18}/>}</button></div></label>
     <button className="primary full" disabled={busy}>{busy?"Guardando…":"Guardar nueva contraseña"}</button>
   </form></main>;
-  if(!session) return <main className="login-wrap"><form className="login-card" onSubmit={recoverySent?undefined:signIn}>
+  if(!session) return <main className="login-wrap"><form className="login-card" autoComplete="off" onSubmit={recoverySent?undefined:signIn}>
     <div className="brand-mark">Q</div><p className="eyebrow">ADMINISTRACIÓN COMERCIAL</p><h1>QUIMBAYOSPORT</h1><p className="muted">Ingresa para administrar tu negocio.</p>
     {error&&<div className="alert">{error}</div>}
     {recoverySent ? <><p className="muted">Si el correo está registrado, recibirás un enlace para crear una contraseña nueva. Revisa también la carpeta de spam.</p><button type="button" className="secondary full" onClick={()=>{setRecoverySent(false);setError("");}}>Volver al ingreso</button></> : <>
-    <label>Correo electrónico<input type="email" required value={email} onChange={e=>setEmail(e.target.value)} placeholder="tu correo"/></label>
-    <label>Contraseña<div className="password-field"><input type={showPass?"text":"password"} required value={password} onChange={e=>setPassword(e.target.value)} placeholder="Tu contraseña"/><button type="button" className="icon-btn" onClick={()=>setShowPass(!showPass)}>{showPass?<EyeOff size={18}/>:<Eye size={18}/>}</button></div></label>
+    <label>Correo electrónico<input type="email" name="quimbayosport-login-email" autoComplete="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" required value={email} onChange={e=>setEmail(e.target.value)} placeholder="tu correo"/></label>
+    <label>Contraseña<div className="password-field"><input type={showPass?"text":"password"} name="quimbayosport-login-password" autoComplete="new-password" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" autoCapitalize="none" spellCheck={false} required value={password} onChange={e=>setPassword(e.target.value)} placeholder="Tu contraseña"/><button type="button" className="icon-btn" onClick={()=>setShowPass(!showPass)}>{showPass?<EyeOff size={18}/>:<Eye size={18}/>}</button></div></label>
     <button className="primary full" disabled={busy}>{busy?"Ingresando…":"Ingresar"}</button>
     <button type="button" className="text-btn" disabled={busy||!email.trim()} onClick={sendPasswordRecovery}>¿Olvidaste tu contraseña? Enviar enlace al correo</button>
     </>}
