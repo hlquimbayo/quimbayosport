@@ -59,20 +59,32 @@ export default function App() {
     const activeKey = "quimbayosport_last_active";
     let mounted = true;
     let signingOut = false;
+    let idleTimer = null;
+    const clearIdleTimer = () => {
+      if (idleTimer) window.clearTimeout(idleTimer);
+      idleTimer = null;
+    };
     const signOutForInactivity = async () => {
       if (signingOut) return;
       signingOut = true;
+      clearIdleTimer();
       localStorage.removeItem(hiddenKey);
       localStorage.removeItem(activeKey);
       await supabase.auth.signOut({ scope: "local" });
       if (mounted) setSession(null);
     };
+    const scheduleLock = () => {
+      clearIdleTimer();
+      localStorage.setItem(activeKey, String(Date.now()));
+      if (document.visibilityState === "visible") {
+        idleTimer = window.setTimeout(signOutForInactivity, 30000);
+      }
+    };
     const checkExpiredSession = async () => {
       const hiddenAt = Number(localStorage.getItem(hiddenKey) || 0);
       const lastActive = Number(localStorage.getItem(activeKey) || 0);
-      const expired = (hiddenAt > 0 && Date.now() - hiddenAt > 30000) ||
-        (!hiddenAt && lastActive > 0 && Date.now() - lastActive > 30000);
-      if (expired) {
+      const reference = hiddenAt || lastActive;
+      if (reference > 0 && Date.now() - reference >= 30000) {
         await signOutForInactivity();
         return true;
       }
@@ -83,39 +95,53 @@ export default function App() {
       const expired = await checkExpiredSession();
       if (!mounted || expired) return;
       const {data} = await supabase.auth.getSession();
-      if (mounted) setSession(data.session);
+      if (mounted) {
+        setSession(data.session);
+        scheduleLock();
+      }
     };
     initialize();
     const {data:{subscription}} = supabase.auth.onAuthStateChange((event,s) => {
       setSession(s);
       if(event === "PASSWORD_RECOVERY") setRecoveryMode(true);
+      if (s) scheduleLock();
+      else clearIdleTimer();
     });
+    const activityEvents = ["pointerdown", "pointermove", "keydown", "touchstart", "scroll", "click", "input"];
+    const onActivity = () => {
+      if (document.visibilityState === "visible") scheduleLock();
+    };
     const onVisibilityChange = () => {
       if (document.visibilityState === "hidden") {
+        clearIdleTimer();
         localStorage.setItem(hiddenKey, String(Date.now()));
       } else {
         const hiddenAt = Number(localStorage.getItem(hiddenKey) || 0);
-        if (hiddenAt > 0 && Date.now() - hiddenAt > 30000) signOutForInactivity();
-        else {
+        if (hiddenAt > 0 && Date.now() - hiddenAt >= 30000) {
+          signOutForInactivity();
+        } else {
           localStorage.removeItem(hiddenKey);
-          localStorage.setItem(activeKey, String(Date.now()));
+          scheduleLock();
         }
       }
     };
-    const heartbeat = window.setInterval(() => {
-      if (document.visibilityState === "visible") localStorage.setItem(activeKey, String(Date.now()));
-    }, 5000);
+    activityEvents.forEach(event => document.addEventListener(event, onActivity, {passive:true}));
     document.addEventListener("visibilitychange", onVisibilityChange);
-    window.addEventListener("pagehide", () => localStorage.setItem(hiddenKey, String(Date.now())));
-    localStorage.setItem(activeKey, String(Date.now()));
+    const onPageHide = () => {
+      clearIdleTimer();
+      localStorage.setItem(hiddenKey, String(Date.now()));
+    };
+    window.addEventListener("pagehide", onPageHide);
     return () => {
       mounted = false;
-      window.clearInterval(heartbeat);
+      clearIdleTimer();
+      activityEvents.forEach(event => document.removeEventListener(event, onActivity));
       document.removeEventListener("visibilitychange", onVisibilityChange);
+      window.removeEventListener("pagehide", onPageHide);
       subscription.unsubscribe();
     };
   },[]);
-  useEffect(() => { if(session) loadAll(); },[session]);
+
 
   async function loadAll() {
     setBusy(true); setError("");
