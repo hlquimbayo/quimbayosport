@@ -160,6 +160,21 @@ export default function App() {
     }
     setBusy(false);
   }
+
+  // Cargar los registros al iniciar sesión o recuperar la sesión guardada.
+  useEffect(() => {
+    if (session) {
+      loadAll();
+    } else {
+      setCustomers([]);
+      setSales([]);
+      setPayments([]);
+      setExpenses([]);
+      setSuppliers([]);
+      setReminders([]);
+    }
+  }, [session]);
+
   async function sendPasswordRecovery(e) {
     e.preventDefault(); setBusy(true); setError("");
     const {error:e2} = await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo: window.location.origin });
