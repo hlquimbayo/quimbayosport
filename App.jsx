@@ -45,13 +45,14 @@ export default function App() {
   const [profitFrom,setProfitFrom] = useState(today().slice(0,7)+"-01");
   const [profitTo,setProfitTo] = useState(today());
   const [customerPendingDelete,setCustomerPendingDelete] = useState(null);
+  const [transactionPendingDelete,setTransactionPendingDelete] = useState(null);
   const [deleteCountdown,setDeleteCountdown] = useState(5);
   useEffect(() => {
-    if (!customerPendingDelete) return;
+    if (!customerPendingDelete && !transactionPendingDelete) return;
     setDeleteCountdown(5);
     const timer = window.setInterval(() => setDeleteCountdown(value => Math.max(0, value - 1)), 1000);
     return () => window.clearInterval(timer);
-  }, [customerPendingDelete]);
+  }, [customerPendingDelete, transactionPendingDelete]);
 
   useEffect(() => {
     if (!supabase) return;
@@ -235,6 +236,26 @@ export default function App() {
     }
     setBusy(false);
   }
+  function requestDeleteTransaction(type, record) {
+    setError("");
+    setTransactionPendingDelete({type, record});
+  }
+  async function confirmDeleteTransaction() {
+    if (!transactionPendingDelete || deleteCountdown > 0 || busy) return;
+    const {type, record} = transactionPendingDelete;
+    setBusy(true); setError("");
+    const table = type === "venta" ? "sales" : "payments";
+    const {data, error:e} = await supabase.from(table).delete().eq("id", record.id).select("id");
+    if (e) {
+      setError(`No se pudo eliminar el ${type}: ${e.message}`);
+    } else if (!data?.length) {
+      setError(`No se eliminó el ${type}. Comprueba que siga existiendo y que tengas permiso para modificarlo.`);
+    } else {
+      setTransactionPendingDelete(null);
+      await loadAll();
+    }
+    setBusy(false);
+  }
   async function saveSale(e) {
     e.preventDefault(); setBusy(true); setError("");
     const saleData={customer_id:form.customer_id,description:form.description||"Venta",total_amount:Number(form.total_amount),cost_amount:Number(form.cost_amount||0),payment_mode:form.payment_mode||"semanales",sale_at:form.sale_at?new Date(form.sale_at).toISOString():new Date().toISOString(),next_payment_date:form.next_payment_date||null,notes:form.notes||null};
@@ -382,7 +403,7 @@ export default function App() {
       {section==="ventas"&&<section className="panel"><div className="panel-head"><div><h3>Ventas y abonos</h3><p>Control de compras, pagos y saldos.</p></div><button className="primary" onClick={()=>openModal("venta",{sale_at:localDateTime()})}><Plus size={17}/> Nueva venta</button></div>
         {selectedCustomer&&<div className="filter-note">Mostrando cuenta de <b>{selectedCustomer.full_name}</b><button className="text-btn" onClick={()=>setSelectedCustomer(null)}>Ver todas</button></div>}
         <div className="table-wrap"><table><thead><tr><th>Fecha</th><th>Cliente</th><th>Detalle</th><th>Total</th><th>Abonado</th><th>Saldo</th><th>Recibos de abonos</th><th></th></tr></thead><tbody>
-          {sales.filter(s=>!selectedCustomer||s.customer_id===selectedCustomer.id).map(s=><tr key={s.id}><td>{new Date(s.sale_at).toLocaleDateString("es-CO")}</td><td>{customers.find(c=>c.id===s.customer_id)?.full_name||"—"}</td><td>{s.description}</td><td>{money(s.total_amount)}</td><td>{money(balances[s.id])}</td><td><b>{money(due(s))}</b></td><td>{payments.filter(p=>p.sale_id===s.id).length?<div className="actions" style={{display:"flex",flexDirection:"column",alignItems:"flex-start",gap:"6px"}}>{payments.filter(p=>p.sale_id===s.id).sort((a,b)=>new Date(b.paid_at)-new Date(a.paid_at)).map(p=><div key={p.id} style={{display:"flex",alignItems:"center",gap:"8px",flexWrap:"wrap"}}><span>{new Date(p.paid_at).toLocaleDateString("es-CO")} · {money(p.amount)}</span><button type="button" className="text-btn" onClick={()=>openModal("abono",{...p,id:p.id,sale_id:s.id,amount:String(p.amount),paid_at:localDateTimeFrom(p.paid_at)})}>Editar fecha / abono</button><button type="button" className="text-btn" onClick={()=>sharePaymentReceipt(p,s,customers,payments)}>PDF / Compartir</button></div>)}</div>:<span className="muted">Sin abonos</span>}</td><td><div className="actions"><button className="text-btn" onClick={()=>openModal("venta",{...s,id:s.id,sale_at:localDateTimeFrom(s.sale_at),total_amount:String(s.total_amount),cost_amount:String(s.cost_amount||0)})}>Editar venta</button><button className="text-btn" onClick={()=>openModal("abono",{sale_id:s.id,amount:"",paid_at:localDateTime()})}>Abonar</button><button className="text-btn" onClick={()=>printReceipt(s,customers,payments)}>Estado de cuenta</button><button className="text-btn" onClick={()=>shareReceipt(s,customers,payments)}>WhatsApp</button></div></td></tr>)}
+          {sales.filter(s=>!selectedCustomer||s.customer_id===selectedCustomer.id).map(s=><tr key={s.id}><td>{new Date(s.sale_at).toLocaleDateString("es-CO")}</td><td>{customers.find(c=>c.id===s.customer_id)?.full_name||"—"}</td><td>{s.description}</td><td>{money(s.total_amount)}</td><td>{money(balances[s.id])}</td><td><b>{money(due(s))}</b></td><td>{payments.filter(p=>p.sale_id===s.id).length?<div className="actions" style={{display:"flex",flexDirection:"column",alignItems:"flex-start",gap:"6px"}}>{payments.filter(p=>p.sale_id===s.id).sort((a,b)=>new Date(b.paid_at)-new Date(a.paid_at)).map(p=><div key={p.id} style={{display:"flex",alignItems:"center",gap:"8px",flexWrap:"wrap"}}><span>{new Date(p.paid_at).toLocaleDateString("es-CO")} · {money(p.amount)}</span><button type="button" className="text-btn" onClick={()=>openModal("abono",{...p,id:p.id,sale_id:s.id,amount:String(p.amount),paid_at:localDateTimeFrom(p.paid_at)})}>Editar fecha / abono</button><button type="button" className="text-btn" onClick={()=>sharePaymentReceipt(p,s,customers,payments)}>PDF / Compartir</button><button type="button" className="text-btn danger" onClick={()=>requestDeleteTransaction("abono",p)}><Trash2 size={14}/> Eliminar abono</button></div>)}</div>:<span className="muted">Sin abonos</span>}</td><td><div className="actions"><button className="text-btn" onClick={()=>openModal("venta",{...s,id:s.id,sale_at:localDateTimeFrom(s.sale_at),total_amount:String(s.total_amount),cost_amount:String(s.cost_amount||0)})}>Editar venta</button><button className="text-btn" onClick={()=>openModal("abono",{sale_id:s.id,amount:"",paid_at:localDateTime()})}>Abonar</button><button className="text-btn" onClick={()=>printReceipt(s,customers,payments)}>Estado de cuenta</button><button className="text-btn" onClick={()=>shareReceipt(s,customers,payments)}>WhatsApp</button><button className="text-btn danger" onClick={()=>requestDeleteTransaction("venta",s)}><Trash2 size={14}/> Eliminar venta</button></div></td></tr>)}
         </tbody></table></div>{!sales.length&&<Empty text="Aún no has registrado ventas."/>}</section>}
       {section==="gastos"&&<section className="panel"><div className="panel-head"><div><h3>Gastos</h3><p>Control diario, mensual y selección de varios gastos.</p></div><button className="primary" onClick={()=>openModal("gasto")}><Plus size={17}/> Nuevo gasto</button></div><div className="stats-grid"><Stat label="Gastos de hoy" value={money(todayExpenses)} icon={<Wallet/>}/><Stat label="Gastos de este mes" value={money(monthExpenses)} icon={<ReceiptText/>}/></div><div className="filter-note">Seleccionados: <b>{selectedExpenseIds.length}</b> · Total seleccionado: <b>{money(selectedExpensesTotal)}</b><button className="text-btn" onClick={()=>setSelectedExpenseIds([])}>Limpiar selección</button></div><div className="table-wrap"><table><thead><tr><th>Elegir</th><th>Fecha</th><th>Descripción</th><th>Categoría</th><th>Valor</th></tr></thead><tbody>{expenses.map(x=><tr key={x.id}><td><input type="checkbox" checked={selectedExpenseIds.includes(x.id)} onChange={e=>setSelectedExpenseIds(ids=>e.target.checked?[...ids,x.id]:ids.filter(id=>id!==x.id))}/></td><td>{new Date(x.expense_at).toLocaleString("es-CO")}</td><td>{x.description}</td><td>{x.category||"—"}</td><td><b>{money(x.amount)}</b></td></tr>)}</tbody></table></div>{!expenses.length&&<Empty text="No hay gastos registrados."/>}</section>}
       {section==="proveedores"&&<section className="panel"><div className="panel-head"><div><h3>Proveedores</h3><p>Contactos de tus proveedores.</p></div><button className="primary" onClick={()=>openModal("proveedor")}><Plus size={17}/> Nuevo proveedor</button></div>{suppliers.map(x=><div className="list-row" key={x.id}><div><b>{x.name}</b><small>{x.phone||"Sin teléfono"} · {x.address||"Sin dirección"}</small></div></div>)}{!suppliers.length&&<Empty text="Todavía no hay proveedores registrados."/>}</section>}
@@ -397,6 +418,12 @@ export default function App() {
       <div className="alert">El cliente dejará de aparecer en la lista activa y no podrás seleccionarlo para nuevas ventas. Sus ventas, abonos, saldo pendiente y encargos se conservarán vinculados a su registro histórico. No se borrarán los movimientos ni se perderá el historial. Esta acción no se puede deshacer desde la aplicación.</div>
       <p className="hint">Lee la advertencia. Podrás confirmar en {deleteCountdown} segundo(s).</p>
       <div className="modal-actions"><button type="button" className="secondary" disabled={busy} onClick={()=>setCustomerPendingDelete(null)}>Cancelar</button><button type="button" className="primary" disabled={busy||deleteCountdown>0} onClick={confirmDeleteCustomer}>{busy?"Eliminando…":deleteCountdown>0?`Espera ${deleteCountdown} s`:"Confirmar eliminación"}</button></div>
+    </section></div>}
+    {transactionPendingDelete&&<div className="modal-backdrop" role="presentation"><section className="modal" role="alertdialog" aria-modal="true" aria-labelledby="delete-transaction-title">
+      <div className="modal-head"><h3 id="delete-transaction-title">Advertencia: eliminar {transactionPendingDelete.type}</h3><button type="button" className="icon-btn" disabled={busy} onClick={()=>setTransactionPendingDelete(null)}><X/></button></div>
+      {transactionPendingDelete.type==="abono"?<><p>Vas a eliminar el abono de <b>{money(transactionPendingDelete.record.amount)}</b> registrado el <b>{new Date(transactionPendingDelete.record.paid_at).toLocaleString("es-CO")}</b>.</p><p>Este valor se descontará de lo abonado y el saldo pendiente de la venta se actualizará.</p></>:<><p>Vas a eliminar la venta <b>{transactionPendingDelete.record.description||"Venta"}</b> por <b>{money(transactionPendingDelete.record.total_amount)}</b>, del cliente <b>{customers.find(c=>c.id===transactionPendingDelete.record.customer_id)?.full_name||"—"}</b>.</p><p>Esta venta tiene <b>{payments.filter(p=>p.sale_id===transactionPendingDelete.record.id).length} abono(s)</b> asociados.</p><div className="alert">Al confirmar, también se eliminarán todos los abonos asociados a esta venta. El saldo de cartera y los informes se actualizarán. Esta acción no se puede deshacer desde la aplicación.</div></>}
+      <p className="hint">Por seguridad, podrás confirmar en {deleteCountdown} segundo(s).</p>
+      <div className="modal-actions"><button type="button" className="secondary" disabled={busy} onClick={()=>setTransactionPendingDelete(null)}>Cancelar</button><button type="button" className="primary" disabled={busy||deleteCountdown>0} onClick={confirmDeleteTransaction}>{busy?"Eliminando…":deleteCountdown>0?`Espera ${deleteCountdown} s`:"Confirmar eliminación"}</button></div>
     </section></div>}
     {modal&&<div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setModal("");}}><form className="modal" onSubmit={modal==="cliente"?saveCustomer:modal==="venta"?saveSale:modal==="abono"?savePayment:modal==="gasto"?saveExpense:modal==="proveedor"?saveSupplier:saveReminder}>
       <div className="modal-head"><h3>{modal==="cliente"?(form.id?"Editar cliente":"Nuevo cliente"):modal==="venta"?(form.id?"Editar venta":"Registrar venta"):modal==="abono"?(form.id?"Editar abono":"Registrar abono"):({gasto:"Registrar gasto",proveedor:"Nuevo proveedor",recordatorio:"Nuevo encargo"})[modal]}</h3><button type="button" className="icon-btn" onClick={()=>setModal("")}><X/></button></div>
