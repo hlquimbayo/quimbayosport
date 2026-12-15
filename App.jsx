@@ -346,15 +346,15 @@ export default function App() {
     return acc;
   },{})).sort((a,b)=>b.period.localeCompare(a.period));
 
-  if(!supabase) return <div className="setup"><div className="brand-mark">Q</div><h1>QUIMBAYOSPORT</h1><p>Falta configurar la conexión segura con Supabase.</p><p>En Vercel agrega las variables <b>VITE_SUPABASE_URL</b> y <b>VITE_SUPABASE_ANON_KEY</b>.</p></div>;
+  if(!supabase) return <div className="setup"><img className="brand-logo" src="/quimbayosport-logo.svg" alt="QUIMBAYOSPORT"/><h1>QUIMBAYOSPORT</h1><p>Falta configurar la conexión segura con Supabase.</p><p>En Vercel agrega las variables <b>VITE_SUPABASE_URL</b> y <b>VITE_SUPABASE_ANON_KEY</b>.</p></div>;
   if(recoveryMode) return <main className="login-wrap"><form className="login-card" onSubmit={updateRecoveredPassword}>
-    <div className="brand-mark">Q</div><p className="eyebrow">RECUPERAR ACCESO</p><h1>QUIMBAYOSPORT</h1><p className="muted">Crea una contraseña nueva para tu cuenta.</p>
+    <img className="brand-logo" src="/quimbayosport-logo.svg" alt="QUIMBAYOSPORT"/><p className="eyebrow">RECUPERAR ACCESO</p><h1>QUIMBAYOSPORT</h1><p className="muted">Crea una contraseña nueva para tu cuenta.</p>
     {error&&<div className="alert">{error}</div>}
     <label>Nueva contraseña<div className="password-field"><input type={showPass?"text":"password"} required minLength="8" value={newPassword} onChange={e=>setNewPassword(e.target.value)} placeholder="Mínimo 8 caracteres"/><button type="button" className="icon-btn" onClick={()=>setShowPass(!showPass)}>{showPass?<EyeOff size={18}/>:<Eye size={18}/>}</button></div></label>
     <button className="primary full" disabled={busy}>{busy?"Guardando…":"Guardar nueva contraseña"}</button>
   </form></main>;
   if(!session) return <main className="login-wrap"><form className="login-card" autoComplete="off" onSubmit={recoverySent?undefined:signIn}>
-    <div className="brand-mark">Q</div><p className="eyebrow">ADMINISTRACIÓN COMERCIAL</p><h1>QUIMBAYOSPORT</h1><p className="muted">Ingresa para administrar tu negocio.</p>
+    <img className="brand-logo" src="/quimbayosport-logo.svg" alt="QUIMBAYOSPORT"/><p className="eyebrow">ADMINISTRACIÓN COMERCIAL</p><h1>QUIMBAYOSPORT</h1><p className="muted">Ingresa para administrar tu negocio.</p>
     {error&&<div className="alert">{error}</div>}
     {recoverySent ? <><p className="muted">Si el correo está registrado, recibirás un enlace para crear una contraseña nueva. Revisa también la carpeta de spam.</p><button type="button" className="secondary full" onClick={()=>{setRecoverySent(false);setError("");}}>Volver al ingreso</button></> : <>
     <label>Correo electrónico<input type="email" name="quimbayosport-login-email" autoComplete="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" required value={email} onChange={e=>setEmail(e.target.value)} placeholder="tu correo"/></label>
@@ -371,7 +371,7 @@ export default function App() {
   ];
   const title = nav.find(n=>n[0]===section)?.[1] || "Resumen";
   return <div className="app-shell">
-    <aside className={`sidebar ${mobileMenu?"show":""}`}><div className="side-brand"><div className="brand-mark small">Q</div><div><b>QUIMBAYOSPORT</b><small>Panel administrativo</small></div><button className="close-menu" onClick={()=>setMobileMenu(false)}><X/></button></div>
+    <aside className={`sidebar ${mobileMenu?"show":""}`}><div className="side-brand"><img className="brand-logo side-logo" src="/quimbayosport-logo.svg" alt="QUIMBAYOSPORT"/><div><b>QUIMBAYOSPORT</b><small>Panel administrativo</small></div><button className="close-menu" onClick={()=>setMobileMenu(false)}><X/></button></div>
       <nav>{nav.map(([id,label,Icon])=><button key={id} className={section===id?"nav-item active":"nav-item"} onClick={()=>{if(id==="ganancias"){setOwnerPassword("");setOwnerGateError("");setOwnerGateOpen(true);}else{setOwnerVerified(false);setSection(id);}setMobileMenu(false);setSearch("");}}><Icon size={18}/>{label}{id==="atrasados"&&overdueCustomers.length>0&&<span className="nav-count">{overdueCustomers.length}</span>}</button>)}</nav>
       <div className="side-bottom"><span>{session.user.email}</span><button className="nav-item" onClick={signOut}><LogOut size={18}/>Cerrar sesión</button></div>
     </aside>
@@ -455,7 +455,7 @@ function receiptText(sale,customers,payments){
 }
 function printReceipt(sale,customers,payments=[]){
   const r=receiptText(sale,customers,payments);
-  const html=`<html><head><meta charset="UTF-8"><title>Comprobante QUIMBAYOSPORT</title><style>body{font:16px Arial;padding:36px;color:#18243a}.brand{font-size:24px;font-weight:bold;letter-spacing:2px}.water{position:fixed;top:42%;left:8%;font-size:46px;color:#edf0f5;transform:rotate(-28deg);z-index:-1;font-weight:bold}hr{border:0;border-top:1px solid #ddd;margin:24px 0}.total{font-size:20px;font-weight:bold}.history{white-space:pre-line;line-height:1.7}</style></head><body><div class="water">QUIMBAYOSPORT</div><div class="brand">QUIMBAYOSPORT</div><p>${r.balance===0?"Comprobante de venta cancelada":"Estado de cuenta y recibo"}</p><hr/><p>Fecha de venta: ${new Date(sale.sale_at).toLocaleString("es-CO")}</p><p>Cliente: ${r.customerName}</p><p>Detalle: ${sale.description||"Venta"}</p><p>Total: ${money(sale.total_amount)}</p><p>Abonado: ${money(r.paid)}</p><p class="total">Saldo pendiente: ${money(r.balance)}</p><p>Estado: ${r.status}</p><hr/><b>Historial de abonos</b><div class="history">${r.lines}</div><script>window.print()<\/script></body></html>`;
+  const html=`<html><head><meta charset="UTF-8"><title>Comprobante QUIMBAYOSPORT</title><style>body{font:16px Arial;padding:36px;color:#18243a}.brand{font-size:24px;font-weight:bold;letter-spacing:2px}.water{position:fixed;top:42%;left:8%;font-size:46px;color:#f1f4f8;transform:rotate(-28deg);z-index:-1;font-weight:700;opacity:.8}hr{border:0;border-top:1px solid #ddd;margin:24px 0}.total{font-size:20px;font-weight:bold}.history{white-space:pre-line;line-height:1.7}</style></head><body><div class="water">QUIMBAYOSPORT</div><div class="brand">QUIMBAYOSPORT</div><p>${r.balance===0?"Comprobante de venta cancelada":"Estado de cuenta y recibo"}</p><hr/><p>Fecha de venta: ${new Date(sale.sale_at).toLocaleString("es-CO")}</p><p>Cliente: ${r.customerName}</p><p>Detalle: ${sale.description||"Venta"}</p><p>Total: ${money(sale.total_amount)}</p><p>Abonado: ${money(r.paid)}</p><p class="total">Saldo pendiente: ${money(r.balance)}</p><p>Estado: ${r.status}</p><hr/><b>Historial de abonos</b><div class="history">${r.lines}</div><script>window.print()<\/script></body></html>`;
   const w=window.open("","_blank"); if(w){w.document.write(html);w.document.close();}
 }
 function printPortfolio(rows,total){
@@ -468,7 +468,7 @@ function printPortfolio(rows,total){
     doc.setFillColor(20,45,82);doc.rect(0,0,pageWidth,34,"F");
     doc.setTextColor(255,255,255);doc.setFont("helvetica","bold");doc.setFontSize(18);doc.text("QUIMBAYOSPORT",left,15);
     doc.setFont("helvetica","normal");doc.setFontSize(10);doc.text("INFORME DE CARTERA PENDIENTE",left,24);
-    doc.setTextColor(125,135,150);doc.setFont("helvetica","bold");doc.setFontSize(28);doc.text("QUIMBAYOSPORT",pageWidth/2,pageHeight/2,{align:"center",angle:-28});
+    doc.setTextColor(238,242,247);doc.setFont("helvetica","bold");doc.setFontSize(27);doc.text("QUIMBAYOSPORT",pageWidth/2,pageHeight/2,{align:"center",angle:-28});
     doc.setTextColor(35,45,60);y=44;
   };
   const tableHeader=()=>{
