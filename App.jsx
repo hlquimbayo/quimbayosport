@@ -322,7 +322,7 @@ export default function App() {
   const monthExpenses = expenses.filter(x=>x.expense_at?.slice(0,7)===today().slice(0,7)).reduce((a,x)=>a+Number(x.amount),0);
   const selectedExpensesTotal = expenses.filter(x=>selectedExpenseIds.includes(x.id)).reduce((a,x)=>a+Number(x.amount),0);
   const todayProfit = sales.filter(s=>s.sale_at?.slice(0,10)===today()).reduce((a,s)=>a+Number(s.total_amount)-Number(s.cost_amount||0),0)-todayExpenses;
-  const filtered = customers.filter(c=>!c.is_deleted&&`${c.full_name} ${c.phone||""} ${c.address||""}`.toLowerCase().includes(search.toLowerCase()));
+  const filtered = customers.filter(c=>!c.is_deleted&&`${c.full_name} ${c.phone||""} ${c.address||""}`.toLowerCase().includes(search.toLowerCase())).sort((a,b)=>String(a.full_name||"").localeCompare(String(b.full_name||""),"es",{sensitivity:"base"}));
   const overdueCustomers = customers.filter(c=>!c.is_deleted&&c.payment_status==="atrasado");
   const portfolioRows = customers.map(c=>({...c,balance:sales.filter(s=>s.customer_id===c.id).reduce((sum,s)=>sum+due(s),0)})).filter(c=>c.balance>0).sort((a,b)=>b.balance-a.balance);
   const totalPortfolio = portfolioRows.reduce((sum,c)=>sum+c.balance,0);
