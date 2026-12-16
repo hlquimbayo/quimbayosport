@@ -455,7 +455,7 @@ function receiptText(sale,customers,payments){
 }
 function printReceipt(sale,customers,payments=[]){
   const r=receiptText(sale,customers,payments);
-  const html=`<html><head><meta charset="UTF-8"><title>Comprobante QUIMBAYOSPORT</title><style>body{font:16px Arial;padding:36px;color:#18243a}.brand{font-size:24px;font-weight:bold;letter-spacing:2px}.water{position:fixed;top:42%;left:8%;font-size:46px;color:#f1f4f8;transform:rotate(-28deg);z-index:-1;font-weight:700;opacity:.8}hr{border:0;border-top:1px solid #ddd;margin:24px 0}.total{font-size:20px;font-weight:bold}.history{white-space:pre-line;line-height:1.7}</style></head><body><div class="water">QUIMBAYOSPORT</div><div class="brand">QUIMBAYOSPORT</div><p>${r.balance===0?"Comprobante de venta cancelada":"Estado de cuenta y recibo"}</p><hr/><p>Fecha de venta: ${new Date(sale.sale_at).toLocaleString("es-CO")}</p><p>Cliente: ${r.customerName}</p><p>Detalle: ${sale.description||"Venta"}</p><p>Total: ${money(sale.total_amount)}</p><p>Abonado: ${money(r.paid)}</p><p class="total">Saldo pendiente: ${money(r.balance)}</p><p>Estado: ${r.status}</p><hr/><b>Historial de abonos</b><div class="history">${r.lines}</div><script>window.print()<\/script></body></html>`;
+  const html=`<html><head><meta charset="UTF-8"><title>Comprobante QUIMBAYOSPORT</title><style>body{font:16px Arial;padding:36px;color:#18243a}.brand{font-size:24px;font-weight:bold;letter-spacing:2px}.water{position:fixed;top:42%;left:8%;font-size:42px;color:#f7f9fc;transform:rotate(-28deg);z-index:-1;font-weight:700;opacity:1}hr{border:0;border-top:1px solid #ddd;margin:24px 0}.total{font-size:20px;font-weight:bold}.history{white-space:pre-line;line-height:1.7}</style></head><body><div class="water">QUIMBAYOSPORT</div><div class="brand">QUIMBAYOSPORT</div><p>${r.balance===0?"Comprobante de venta cancelada":"Estado de cuenta y recibo"}</p><hr/><p>Fecha de venta: ${new Date(sale.sale_at).toLocaleString("es-CO")}</p><p>Cliente: ${r.customerName}</p><p>Detalle: ${sale.description||"Venta"}</p><p>Total: ${money(sale.total_amount)}</p><p>Abonado: ${money(r.paid)}</p><p class="total">Saldo pendiente: ${money(r.balance)}</p><p>Estado: ${r.status}</p><hr/><b>Historial de abonos</b><div class="history">${r.lines}</div><script>window.print()<\/script></body></html>`;
   const w=window.open("","_blank"); if(w){w.document.write(html);w.document.close();}
 }
 function printPortfolio(rows,total){
@@ -468,7 +468,7 @@ function printPortfolio(rows,total){
     doc.setFillColor(20,45,82);doc.rect(0,0,pageWidth,34,"F");
     doc.setTextColor(255,255,255);doc.setFont("helvetica","bold");doc.setFontSize(18);doc.text("QUIMBAYOSPORT",left,15);
     doc.setFont("helvetica","normal");doc.setFontSize(10);doc.text("INFORME DE CARTERA PENDIENTE",left,24);
-    doc.setTextColor(238,242,247);doc.setFont("helvetica","bold");doc.setFontSize(27);doc.text("QUIMBAYOSPORT",pageWidth/2,pageHeight/2,{align:"center",angle:-28});
+    doc.setTextColor(246,248,251);doc.setFont("helvetica","bold");doc.setFontSize(25);doc.text("QUIMBAYOSPORT",pageWidth/2,pageHeight/2,{align:"center",angle:-28});
     doc.setTextColor(35,45,60);y=44;
   };
   const tableHeader=()=>{
@@ -534,9 +534,9 @@ Gracias por tu pago.`;
   doc.setFont("helvetica","normal");
   doc.setFontSize(10);
   doc.text("RECIBO INDIVIDUAL DE ABONO",18,29);
-  doc.setTextColor(145,155,170);
+  doc.setTextColor(244,247,250);
   doc.setFont("helvetica","bold");
-  doc.setFontSize(34);
+  doc.setFontSize(30);
   doc.text("QUIMBAYOSPORT",pageWidth/2,158,{align:"center",angle: -28});
   doc.setTextColor(35,45,60);
   doc.setFont("helvetica","normal");
