@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { jsPDF } from "jspdf";
 import { createClient } from "@supabase/supabase-js";
-import { Users, ShoppingBag, Wallet, Truck, Bell, LogOut, Plus, Search, Eye, EyeOff, Menu, X, Printer, RefreshCw, LayoutDashboard, ReceiptText, Trash2 } from "lucide-react";
+import { Users, ShoppingBag, Wallet, Truck, Bell, LogOut, Plus, Search, Eye, EyeOff, Menu, X, Printer, RefreshCw, LayoutDashboard, ReceiptText, Trash2, Download } from "lucide-react";
 
 const URL = import.meta.env.VITE_SUPABASE_URL;
 const KEY = import.meta.env.VITE_SUPABASE_ANON_KEY;
@@ -21,6 +21,7 @@ export default function App() {
   const [newPassword,setNewPassword] = useState("");
   const [error,setError] = useState("");
   const [busy,setBusy] = useState(false);
+  const [backupBusy,setBackupBusy] = useState(false);
   const [section,setSection] = useState("inicio");
   const [mobileMenu,setMobileMenu] = useState(false);
   const [customers,setCustomers] = useState([]);
@@ -210,6 +211,42 @@ export default function App() {
     if (ownerPassword === "1572") { setOwnerVerified(true); setSection("ganancias"); setOwnerGateOpen(false); setOwnerPassword(""); setOwnerGateError(""); }
     else setOwnerGateError("Clave incorrecta. Inténtalo nuevamente.");
   }
+  async function downloadBackup() {
+    if (!session?.user?.id || backupBusy) return;
+    const confirmed = window.confirm("Se descargará una copia con los datos de tus clientes, ventas, abonos, gastos, proveedores y encargos. Guárdala en un lugar privado y seguro. ¿Deseas continuar?");
+    if (!confirmed) return;
+    setBackupBusy(true); setError("");
+    try {
+      const tables = ["customers","sales","payments","expenses","suppliers","reminders"];
+      const results = await Promise.all(tables.map(async table => {
+        const {data,error:queryError} = await supabase.from(table).select("*").order("created_at",{ascending:true});
+        if (queryError) throw new Error("No se pudo respaldar "+table+": "+queryError.message);
+        return [table,data || []];
+      }));
+      const backup = {
+        application: "QUIMBAYOSPORT",
+        format_version: 1,
+        exported_at: new Date().toISOString(),
+        user_id: session.user.id,
+        tables: Object.fromEntries(results)
+      };
+      const blob = new Blob([JSON.stringify(backup,null,2)],{type:"application/json;charset=utf-8"});
+      const objectUrl = window.URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = objectUrl;
+      link.download = "Respaldo-QUIMBAYOSPORT-"+new Date().toISOString().slice(0,10)+".json";
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.URL.revokeObjectURL(objectUrl);
+      setError("Copia de seguridad descargada. Comprueba que el archivo aparezca en Descargas y guárdalo también en otro lugar seguro.");
+    } catch (backupError) {
+      setError(backupError?.message || "No se pudo crear la copia de seguridad.");
+    } finally {
+      setBackupBusy(false);
+    }
+  }
+
   async function saveCustomer(e) {
     e.preventDefault(); setBusy(true); setError("");
     const customerData={full_name:form.full_name.trim(),address:form.address?.trim()||null,phone:form.phone?.trim()||null,notes:form.notes?.trim()||null};
@@ -383,7 +420,7 @@ export default function App() {
       <div className="side-bottom"><span>{session.user.email}</span><button className="nav-item" onClick={signOut}><LogOut size={18}/>Cerrar sesión</button></div>
     </aside>
     {mobileMenu&&<div className="scrim" onClick={()=>setMobileMenu(false)}/>}
-    <main className="main-area"><header className="topbar"><button className="icon-btn mobile-toggle" onClick={()=>setMobileMenu(true)}><Menu/></button><div><span className="eyebrow">QUIMBAYOSPORT</span><h2>{title}</h2></div><button className="icon-btn" onClick={loadAll} title="Actualizar"><RefreshCw size={18}/></button></header>
+    <main className="main-area"><header className="topbar"><button className="icon-btn mobile-toggle" onClick={()=>setMobileMenu(true)}><Menu/></button><div><span className="eyebrow">QUIMBAYOSPORT</span><h2>{title}</h2></div><button className="secondary" onClick={downloadBackup} disabled={backupBusy||busy} title="Descargar copia de seguridad"><Download size={17}/>{backupBusy?"Preparando copia…":"Respaldo"}</button><button className="icon-btn" onClick={loadAll} title="Actualizar"><RefreshCw size={18}/></button></header>
       {error&&<div className="alert page-alert">{error}<button onClick={()=>setError("")}>×</button></div>}
       {section==="inicio"&&<><div className="welcome"><div><h1>Bienvenido</h1><p>Este es el resumen de tu negocio.</p></div><span className="date-pill">{new Date().toLocaleDateString("es-CO",{weekday:"long",day:"numeric",month:"long"})}</span></div>
         <div className="stats-grid"><Stat label="Clientes registrados" value={customers.filter(c=>!c.is_deleted).length} icon={<Users/>}/><Stat label="Ventas de hoy" value={money(todaySales)} icon={<ShoppingBag/>}/><Stat label="Gastos de hoy" value={money(todayExpenses)} icon={<Wallet/>}/><Stat label="Ventas menos gastos hoy" value={money(todayProfit)} icon={<ReceiptText/>}/></div>
