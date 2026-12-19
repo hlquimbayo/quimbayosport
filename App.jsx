@@ -556,9 +556,9 @@ function printPortfolio(rows,total){
   doc.save("Cartera-pendiente-QUIMBAYOSPORT-"+new Date().toISOString().slice(0,10)+".pdf");
 }
 async function sharePaymentReceipt(payment,customer,sales,payments=[]){
-  const customerSales=sales.filter(s=>s.customer_id===customer.id);
+  const customerSales=sales.filter(s=>s.customer_id===customer.id && new Date(s.sale_at)<=new Date(payment.paid_at));
   const customerPayments=payments
-    .filter(p=>(p.customer_id||sales.find(s=>s.id===p.sale_id)?.customer_id)===customer.id)
+    .filter(p=>(p.customer_id||sales.find(s=>s.id===p.sale_id)?.customer_id)===customer.id && new Date(p.paid_at)<=new Date(payment.paid_at))
     .sort((a,b)=>new Date(a.paid_at)-new Date(b.paid_at));
   const paymentIndex=customerPayments.findIndex(p=>p.id===payment.id);
   const paymentsUpToThis=paymentIndex>=0?customerPayments.slice(0,paymentIndex+1):[payment];
