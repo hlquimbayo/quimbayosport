@@ -456,7 +456,7 @@ export default function App() {
       </section>}
       {section==="cartera"&&<section className="panel"><div className="panel-head"><div><h3>Cartera pendiente</h3><p>Todos los saldos que tus clientes aún tienen por pagar.</p></div><button className="primary" onClick={()=>printPortfolio(portfolioRows,totalPortfolio)}><Printer size={17}/> Imprimir cartera</button></div><div className="stats-grid"><Stat label="Total de cartera pendiente" value={money(totalPortfolio)} icon={<Wallet/>}/><Stat label="Clientes con saldo" value={portfolioRows.length} icon={<Users/>}/></div><div className="table-wrap"><table><thead><tr><th>Cliente</th><th>Teléfono</th><th>Dirección</th><th>Saldo pendiente</th></tr></thead><tbody>{portfolioRows.map(c=><tr key={c.id}><td><b>{c.full_name}</b>{c.is_deleted&&<small className="muted"> · Registro archivado</small>}</td><td>{c.phone||"—"}</td><td>{c.address||"—"}</td><td><b>{money(c.balance)}</b></td></tr>)}</tbody><tfoot><tr><th colSpan="3">TOTAL PENDIENTE</th><th>{money(totalPortfolio)}</th></tr></tfoot></table></div>{!portfolioRows.length&&<Empty text="No hay cartera pendiente. Todas las ventas están pagadas."/>}<p className="hint">El informe incluye los saldos pendientes de todos los clientes registrados, incluso los archivados, para que ninguna deuda quede por fuera.</p></section>}
       {section==="ventas"&&<section className="panel"><div className="panel-head"><div><h3>Ventas y abonos</h3><p>Control de compras, pagos y saldos.</p></div><button className="primary" onClick={()=>openModal("venta",{sale_at:localDateTime()})}><Plus size={17}/> Nueva venta</button></div>
-        {selectedCustomer&&<><div className="filter-note">Mostrando cuenta de <b>{selectedCustomer.full_name}</b><strong>Saldo único pendiente: {money(customerBalance(selectedCustomer.id))}</strong><button className="primary" onClick={()=>openModal("abono",{customer_id:selectedCustomer.id,paid_at:localDateTime()})}>Registrar abono</button><button className="primary" onClick={()=>shareCustomerStatement(selectedCustomer,sales,payments)}><ReceiptText size={16}/> Enviar estado de cuenta PDF</button><button className="text-btn" onClick={()=>setSelectedCustomer(null)}>Ver todas</button></div><div className="list-row"><b>Total vendido: {money(sales.filter(s=>s.customer_id===selectedCustomer.id).reduce((a,s)=>a+Number(s.total_amount||0),0))}</b><b>Total abonado: {money(payments.filter(p=>(p.customer_id||sales.find(s=>s.id===p.sale_id)?.customer_id)===selectedCustomer.id).reduce((a,p)=>a+Number(p.amount||0),0))}</b></div><h3>Abonos del cliente</h3>{payments.filter(p=>(p.customer_id||sales.find(s=>s.id===p.sale_id)?.customer_id)===selectedCustomer.id).sort((a,b)=>new Date(b.paid_at)-new Date(a.paid_at)).map(p=><div className="list-row" key={p.id}><div><b>{money(p.amount)}</b><small>{new Date(p.paid_at).toLocaleString("es-CO")} {p.notes? "· "+p.notes:""}</small></div><div className="actions"><button className="text-btn" onClick={()=>openModal("abono",{...p,id:p.id,customer_id:selectedCustomer.id,amount:String(p.amount),paid_at:localDateTimeFrom(p.paid_at)})}>Editar abono</button><button className="text-btn danger" onClick={()=>requestDeleteTransaction("abono",p)}>Eliminar</button></div></div>)}</>}
+        {selectedCustomer&&<><div className="filter-note">Mostrando cuenta de <b>{selectedCustomer.full_name}</b><strong>Saldo único pendiente: {money(customerBalance(selectedCustomer.id))}</strong><button className="primary" onClick={()=>openModal("abono",{customer_id:selectedCustomer.id,paid_at:localDateTime()})}>Registrar abono</button><button className="primary" onClick={()=>shareCustomerStatement(selectedCustomer,sales,payments)}><ReceiptText size={16}/> Enviar estado de cuenta PDF</button><button className="text-btn" onClick={()=>setSelectedCustomer(null)}>Ver todas</button></div><div className="list-row"><b>Total vendido: {money(sales.filter(s=>s.customer_id===selectedCustomer.id).reduce((a,s)=>a+Number(s.total_amount||0),0))}</b><b>Total abonado: {money(payments.filter(p=>(p.customer_id||sales.find(s=>s.id===p.sale_id)?.customer_id)===selectedCustomer.id).reduce((a,p)=>a+Number(p.amount||0),0))}</b></div><h3>Abonos del cliente</h3>{payments.filter(p=>(p.customer_id||sales.find(s=>s.id===p.sale_id)?.customer_id)===selectedCustomer.id).sort((a,b)=>new Date(b.paid_at)-new Date(a.paid_at)).map(p=><div className="list-row" key={p.id}><div><b>{money(p.amount)}</b><small>{new Date(p.paid_at).toLocaleString("es-CO")} {p.notes? "· "+p.notes:""}</small></div><div className="actions"><button className="text-btn" onClick={()=>sharePaymentReceipt(p,selectedCustomer,sales,payments)}>Recibo PDF</button><button className="text-btn" onClick={()=>openModal("abono",{...p,id:p.id,customer_id:selectedCustomer.id,amount:String(p.amount),paid_at:localDateTimeFrom(p.paid_at)})}>Editar abono</button><button className="text-btn danger" onClick={()=>requestDeleteTransaction("abono",p)}>Eliminar</button></div></div>)}</>}
         <div className="table-wrap"><table><thead><tr><th>Fecha</th><th>Cliente</th><th>Detalle de la compra</th><th>Valor de la venta</th><th>Acciones</th></tr></thead><tbody>
           {sales.filter(s=>!selectedCustomer||s.customer_id===selectedCustomer.id).map(s=><tr key={s.id}><td>{new Date(s.sale_at).toLocaleDateString("es-CO")}</td><td>{customers.find(c=>c.id===s.customer_id)?.full_name||"—"}</td><td>{s.description}</td><td><b>{money(s.total_amount)}</b></td><td><div className="actions"><button className="text-btn" onClick={()=>openModal("venta",{...s,id:s.id,sale_at:localDateTimeFrom(s.sale_at),total_amount:String(s.total_amount),cost_amount:String(s.cost_amount||0)})}>Editar venta</button><button className="text-btn danger" onClick={()=>requestDeleteTransaction("venta",s)}><Trash2 size={14}/> Eliminar venta</button></div></td></tr>)}
         </tbody></table></div>{!sales.length&&<Empty text="Aún no has registrado ventas."/>}</section>}
@@ -555,27 +555,19 @@ function printPortfolio(rows,total){
   for(let page=1;page<=pages;page++){doc.setPage(page);doc.setFont("helvetica","normal");doc.setFontSize(8);doc.setTextColor(120,130,145);doc.text("Página "+page+" de "+pages,left,pageHeight-8);}
   doc.save("Cartera-pendiente-QUIMBAYOSPORT-"+new Date().toISOString().slice(0,10)+".pdf");
 }
-async function sharePaymentReceipt(payment,sale,customers,payments=[]){
-  const customer=customers.find(c=>c.id===sale.customer_id);
-  const customerName=customer?.full_name||"Cliente";
-  const orderedPayments=payments.filter(p=>p.sale_id===sale.id).sort((a,b)=>new Date(a.paid_at)-new Date(b.paid_at));
-  const paymentIndex=orderedPayments.findIndex(p=>p.id===payment.id);
-  const paymentsUpToThis=paymentIndex>=0?orderedPayments.slice(0,paymentIndex+1):[payment];
-  const paidToDate=paymentsUpToThis.reduce((sum,p)=>sum+Number(p.amount),0);
-  const balance=Math.max(0,Number(sale.total_amount)-paidToDate);
+async function sharePaymentReceipt(payment,customer,sales,payments=[]){
+  const customerSales=sales.filter(s=>s.customer_id===customer.id);
+  const customerPayments=payments
+    .filter(p=>(p.customer_id||sales.find(s=>s.id===p.sale_id)?.customer_id)===customer.id)
+    .sort((a,b)=>new Date(a.paid_at)-new Date(b.paid_at));
+  const paymentIndex=customerPayments.findIndex(p=>p.id===payment.id);
+  const paymentsUpToThis=paymentIndex>=0?customerPayments.slice(0,paymentIndex+1):[payment];
+  const totalSales=customerSales.reduce((sum,s)=>sum+Number(s.total_amount||0),0);
+  const paidToDate=paymentsUpToThis.reduce((sum,p)=>sum+Number(p.amount||0),0);
+  const balance=Math.max(0,totalSales-paidToDate);
+  const customerName=customer.full_name||"Cliente";
   const dateText=new Date(payment.paid_at).toLocaleString("es-CO");
-  const receiptText=`QUIMBAYOSPORT
-RECIBO DE ABONO
-Cliente: ${customerName}
-Fecha y hora: ${dateText}
-Concepto: Abono a ${sale.description||"venta"}
-Valor recibido: ${money(payment.amount)}
-Total de la venta: ${money(sale.total_amount)}
-Total abonado hasta este pago: ${money(paidToDate)}
-Saldo pendiente después de este abono: ${money(balance)}
-Observaciones: ${payment.notes||"—"}
-
-Gracias por tu pago.`;
+  const cancelled=balance===0;
   const doc=new jsPDF({unit:"mm",format:"a4"});
   const pageWidth=doc.internal.pageSize.getWidth();
   doc.setFillColor(20,45,82);
@@ -587,14 +579,14 @@ Gracias por tu pago.`;
   doc.setFont("helvetica","normal");
   doc.setFontSize(10);
   doc.text("RECIBO INDIVIDUAL DE ABONO",18,29);
-  doc.setTextColor(244,247,250);
+  doc.setTextColor(245,247,250);
   doc.setFont("helvetica","bold");
   doc.setFontSize(30);
-  doc.text("QUIMBAYOSPORT",pageWidth/2,158,{align:"center",angle: -28});
+  doc.text("QUIMBAYOSPORT",pageWidth/2,158,{align:"center",angle:-28});
   doc.setTextColor(35,45,60);
   doc.setFont("helvetica","normal");
   doc.setFontSize(11);
-  doc.text(`Fecha y hora: ${dateText}`,18,57);
+  doc.text("Fecha y hora: "+dateText,18,57);
   doc.setFont("helvetica","bold");
   doc.setFontSize(13);
   doc.text("DATOS DEL CLIENTE",18,72);
@@ -602,9 +594,9 @@ Gracias por tu pago.`;
   doc.line(18,76,pageWidth-18,76);
   doc.setFont("helvetica","normal");
   doc.setFontSize(11);
-  doc.text(`Cliente: ${customerName}`,18,86);
-  doc.text(`Concepto: ${sale.description||"Venta"}`,18,95);
-  doc.text(`Fecha de la venta: ${new Date(sale.sale_at).toLocaleDateString("es-CO")}`,18,104);
+  doc.text("Cliente: "+customerName,18,86);
+  doc.text("Concepto: Abono a cuenta total del cliente",18,95);
+  doc.text("Compras acumuladas: "+money(totalSales),18,104);
   doc.setFont("helvetica","bold");
   doc.setFontSize(13);
   doc.text("DETALLE DEL PAGO",18,122);
@@ -619,15 +611,18 @@ Gracias por tu pago.`;
   doc.setTextColor(35,45,60);
   doc.setFont("helvetica","normal");
   doc.setFontSize(11);
-  doc.text(`Total de la venta: ${money(sale.total_amount)}`,18,155);
-  doc.text(`Total abonado hasta este pago: ${money(paidToDate)}`,18,164);
+  doc.text("Total abonado hasta este pago: "+money(paidToDate),18,155);
   doc.setFont("helvetica","bold");
   doc.setFontSize(13);
-  doc.text(`Saldo pendiente: ${money(balance)}`,18,178);
+  doc.setTextColor(cancelled?20:35,cancelled?110:45,cancelled?70:60);
+  doc.text("Saldo pendiente: "+money(balance),18,170);
+  doc.setFontSize(12);
+  doc.text(cancelled?"CUENTA CANCELADA":"SALDO PENDIENTE",18,181);
+  doc.setTextColor(35,45,60);
   doc.setFont("helvetica","normal");
   doc.setFontSize(10);
-  const noteLines=doc.splitTextToSize(`Observaciones: ${payment.notes||"—"}`,pageWidth-36);
-  doc.text(noteLines,18,193);
+  const noteLines=doc.splitTextToSize("Observaciones: "+(payment.notes||"—"),pageWidth-36);
+  doc.text(noteLines,18,195);
   doc.setDrawColor(220,225,232);
   doc.line(18,260,pageWidth-18,260);
   doc.setFontSize(9);
@@ -635,22 +630,21 @@ Gracias por tu pago.`;
   doc.text("Gracias por tu pago.",pageWidth/2,269,{align:"center"});
   doc.text("Comprobante generado por QUIMBAYOSPORT",pageWidth/2,276,{align:"center"});
   const safeName=customerName.normalize("NFD").replace(/[\\u0300-\\u036f]/g,"").replace(/[^a-zA-Z0-9_-]/g,"_");
-  const filename=`Recibo-abono-${safeName}-${new Date(payment.paid_at).toISOString().slice(0,10)}.pdf`;
+  const filename="Recibo-abono-"+safeName+"-"+new Date(payment.paid_at).toISOString().slice(0,10)+".pdf";
   const blob=doc.output("blob");
   const file=new File([blob],filename,{type:"application/pdf"});
   if(navigator.share && navigator.canShare && navigator.canShare({files:[file]})){
-    try {
-      await navigator.share({files:[file],title:"Recibo de abono QUIMBAYOSPORT",text: `Recibo de abono de ${customerName}`});
+    try{
+      await navigator.share({files:[file],title:"Recibo de abono QUIMBAYOSPORT",text:"Recibo de abono de "+customerName});
       return;
-    } catch(error) {
+    }catch(error){
       if(error?.name==="AbortError") return;
     }
   }
   doc.save(filename);
-  const whatsappText=encodeURIComponent(`Te comparto el recibo PDF del abono de ${customerName} por ${money(payment.amount)}. Adjunta el archivo PDF descargado a este chat.`);
-  window.open(`https://wa.me/?text=${whatsappText}`,"_blank","noopener,noreferrer");
+  const whatsappText=encodeURIComponent("Te comparto el recibo PDF del abono de "+customerName+" por "+money(payment.amount)+". Adjunta el archivo PDF descargado a este chat.");
+  window.open("https://wa.me/?text="+whatsappText,"_blank","noopener,noreferrer");
 }
-
 
 async function shareCustomerStatement(customer,sales,payments){
   const customerSales=sales.filter(s=>s.customer_id===customer.id).sort((a,b)=>new Date(a.sale_at)-new Date(b.sale_at));
