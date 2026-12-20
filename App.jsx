@@ -25,6 +25,28 @@ const nextWeeklyDate = dueDate => {
   return dateOnly(d);
 };
 const nextDueDateForSale = sale => sale.payment_mode==="quincenal" ? nextQuincenalDate() : nextWeeklyDate(sale.next_payment_date);
+const getAbonoControlPeriod = (reference = new Date()) => {
+  const base = new Date(reference.getFullYear(), reference.getMonth(), reference.getDate(), 12);
+  const day = base.getDate();
+  let start, end, key;
+  if (day <= 2) {
+    const monthStart = new Date(base.getFullYear(), base.getMonth() - 1, 1, 12);
+    start = new Date(monthStart.getFullYear(), monthStart.getMonth(), 15, 12);
+    end = new Date(monthStart.getFullYear(), monthStart.getMonth(), 16, 12);
+  } else if (day <= 16) {
+    const previousMonthEnd = new Date(base.getFullYear(), base.getMonth(), 0, 12);
+    start = new Date(previousMonthEnd.getFullYear(), previousMonthEnd.getMonth(), previousMonthEnd.getDate(), 12);
+    end = new Date(base.getFullYear(), base.getMonth(), 2, 12);
+  } else {
+    start = new Date(base.getFullYear(), base.getMonth(), 15, 12);
+    end = new Date(base.getFullYear(), base.getMonth(), 16, 12);
+  }
+  const startText = dateOnly(start);
+  const endText = dateOnly(end);
+  key = startText + "_" + endText;
+  return { key, start: startText, end: endText };
+};
+
 
 export default function App() {
   const [session,setSession] = useState(null);
@@ -384,15 +406,12 @@ export default function App() {
   async function setCustomerPaymentStatus(customer,status){
     setStatusBusy(customer.id); setError("");
     try {
-      if(status==="al_dia"){
-        const dueSales = sales.filter(s=>s.customer_id===customer.id && s.next_payment_date && s.next_payment_date<today() && ["semanales","quincenal"].includes(s.payment_mode) && customerBalance(customer.id)>0);
-        for(const sale of dueSales){
-          const {data,error:e}=await supabase.from("sales").update({next_payment_date:nextDueDateForSale(sale)}).eq("id",sale.id).select("id");
-          if(e){setError(`No se pudo actualizar la próxima cuota de ${customer.full_name}: ${e.message}`);return;}
-          if(!data?.length){setError(`No se pudo quitar el atraso de la cuota de ${customer.full_name}. Verifica los permisos de acceso.`);return;}
-        }
-      }
-      const {data,error:e}=await supabase.from("customers").update({payment_status:status}).eq("id",customer.id).select("id");
+      const period = getAbonoControlPeriod();
+      const customerUpdate = {
+        payment_status: status,
+        overdue_cleared_period: status === "al_dia" ? period.key : null
+      };
+      const {data,error:e}=await supabase.from("customers").update(customerUpdate).eq("id",customer.id).select("id");
       if(e) setError(`No se pudo actualizar el estado de ${customer.full_name}: ${e.message}`);
       else if(!data?.length) setError("No se guardó el cambio de estado del cliente. Verifica los permisos de acceso.");
       else await loadAll();
@@ -422,10 +441,17 @@ export default function App() {
   const selectedExpensesTotal = expenses.filter(x=>selectedExpenseIds.includes(x.id)).reduce((a,x)=>a+Number(x.amount),0);
   const todayProfit = sales.filter(s=>s.sale_at?.slice(0,10)===today()).reduce((a,s)=>a+Number(s.total_amount)-Number(s.cost_amount||0),0)-todayExpenses;
   const filtered = customers.filter(c=>!c.is_deleted&&`${c.full_name} ${c.phone||""} ${c.address||""}`.toLowerCase().includes(search.toLowerCase())).sort((a,b)=>String(a.full_name||"").localeCompare(String(b.full_name||""),"es",{sensitivity:"base"}));
+  const abonoControlPeriod = getAbonoControlPeriod();
   const overdueCustomers = customers.filter(c=>{
     if(c.is_deleted || customerBalance(c.id)<=0) return false;
-    const hasOverdueInstallment = sales.some(s=>s.customer_id===c.id && s.next_payment_date && s.next_payment_date<today() && ["semanales","quincenal"].includes(s.payment_mode));
-    return c.payment_status==="atrasado" || hasOverdueInstallment;
+    const hasAbonoInPeriod = payments.some(p=>{
+      const paymentCustomerId = p.customer_id || sales.find(s=>s.id===p.sale_id)?.customer_id;
+      const paidDate = p.paid_at ? dateOnly(new Date(p.paid_at)) : "";
+      return paymentCustomerId===c.id && paidDate>=abonoControlPeriod.start && paidDate<=abonoControlPeriod.end;
+    });
+    const clearedThisPeriod = c.overdue_cleared_period===abonoControlPeriod.key;
+    const noAbonoInPeriod = !hasAbonoInPeriod && !clearedThisPeriod;
+    return c.payment_status==="atrasado" || noAbonoInPeriod;
   }).map(c=>({...c,overdueSales:sales.filter(s=>s.customer_id===c.id && s.next_payment_date && s.next_payment_date<today() && ["semanales","quincenal"].includes(s.payment_mode))}));
   const salesMissingDueDate = sales.filter(s=>["semanales","quincenal"].includes(s.payment_mode)&&!s.next_payment_date&&customerBalance(s.customer_id)>0&&!customers.find(c=>c.id===s.customer_id)?.is_deleted);
   const portfolioRows = customers.map(c=>({...c,balance:customerBalance(c.id)})).filter(c=>c.balance>0).sort((a,b)=>b.balance-a.balance);
