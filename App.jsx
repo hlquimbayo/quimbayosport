@@ -10,6 +10,21 @@ const money = n => new Intl.NumberFormat("es-CO", { style:"currency", currency:"
 const today = () => { const d = new Date(); const local = new Date(d.getTime() - d.getTimezoneOffset()*60000); return local.toISOString().slice(0,10); };
 const localDateTime = () => { const d = new Date(); const local = new Date(d.getTime() - d.getTimezoneOffset()*60000); return local.toISOString().slice(0,16); };
 const localDateTimeFrom = value => { const d=new Date(value); if(Number.isNaN(d.getTime())) return localDateTime(); const local=new Date(d.getTime()-d.getTimezoneOffset()*60000); return local.toISOString().slice(0,16); };
+const dateOnly = d => { const local = new Date(d.getTime()-d.getTimezoneOffset()*60000); return local.toISOString().slice(0,10); };
+const nextQuincenalDate = () => {
+  const base = new Date(`${today()}T12:00:00`);
+  const year = base.getFullYear(), month = base.getMonth();
+  const lastDay = new Date(year, month+1, 0).getDate();
+  const candidates = [new Date(year, month, 15, 12), new Date(year, month, Math.min(30,lastDay), 12)].filter(d=>d>base).sort((a,b)=>a-b);
+  return dateOnly(candidates[0] || new Date(year, month+1, 15, 12));
+};
+const nextWeeklyDate = dueDate => {
+  const d = new Date(`${dueDate}T12:00:00`);
+  const limit = new Date(`${today()}T12:00:00`);
+  while (d<=limit) d.setDate(d.getDate()+7);
+  return dateOnly(d);
+};
+const nextDueDateForSale = sale => sale.payment_mode==="quincenal" ? nextQuincenalDate() : nextWeeklyDate(sale.next_payment_date);
 
 export default function App() {
   const [session,setSession] = useState(null);
@@ -351,6 +366,13 @@ export default function App() {
   async function completeReminder(id,completed){const {error:e}=await supabase.from("reminders").update({completed}).eq("id",id);if(e)setError(e.message);else loadAll();}
   async function setCustomerPaymentStatus(customer,status){
     setStatusBusy(customer.id); setError("");
+    if(status==="al_dia"){
+      const dueSales = sales.filter(s=>s.customer_id===customer.id && s.next_payment_date && s.next_payment_date<today() && ["semanales","quincenal"].includes(s.payment_mode) && customerBalance(customer.id)>0);
+      for(const sale of dueSales){
+        const {error:e}=await supabase.from("sales").update({next_payment_date:nextDueDateForSale(sale)}).eq("id",sale.id);
+        if(e){setError(`No se pudo actualizar la próxima cuota de ${customer.full_name}: ${e.message}`);setStatusBusy(null);return;}
+      }
+    }
     const {error:e}=await supabase.from("customers").update({payment_status:status}).eq("id",customer.id);
     if(e) setError(`No se pudo actualizar el estado de ${customer.full_name}: ${e.message}`);
     else await loadAll();
@@ -376,7 +398,11 @@ export default function App() {
   const selectedExpensesTotal = expenses.filter(x=>selectedExpenseIds.includes(x.id)).reduce((a,x)=>a+Number(x.amount),0);
   const todayProfit = sales.filter(s=>s.sale_at?.slice(0,10)===today()).reduce((a,s)=>a+Number(s.total_amount)-Number(s.cost_amount||0),0)-todayExpenses;
   const filtered = customers.filter(c=>!c.is_deleted&&`${c.full_name} ${c.phone||""} ${c.address||""}`.toLowerCase().includes(search.toLowerCase())).sort((a,b)=>String(a.full_name||"").localeCompare(String(b.full_name||""),"es",{sensitivity:"base"}));
-  const overdueCustomers = customers.filter(c=>!c.is_deleted&&c.payment_status==="atrasado");
+  const overdueCustomers = customers.filter(c=>{
+    if(c.is_deleted || customerBalance(c.id)<=0) return false;
+    const hasOverdueInstallment = sales.some(s=>s.customer_id===c.id && s.next_payment_date && s.next_payment_date<today() && ["semanales","quincenal"].includes(s.payment_mode));
+    return c.payment_status==="atrasado" || hasOverdueInstallment;
+  }).map(c=>({...c,overdueSales:sales.filter(s=>s.customer_id===c.id && s.next_payment_date && s.next_payment_date<today() && ["semanales","quincenal"].includes(s.payment_mode))}));
   const portfolioRows = customers.map(c=>({...c,balance:customerBalance(c.id)})).filter(c=>c.balance>0).sort((a,b)=>b.balance-a.balance);
   const pendingRows = customers.filter(c=>!c.is_deleted).map(c=>{
     const customerSales=sales.filter(s=>s.customer_id===c.id);
@@ -446,7 +472,7 @@ export default function App() {
       {section==="clientes"&&<section className="panel"><div className="panel-head"><div><h3>Clientes</h3><p>Registra y consulta tus clientes.</p></div><button className="primary" onClick={()=>openModal("cliente")}><Plus size={17}/> Nuevo cliente</button></div>
         <div className="searchbox"><Search size={18}/><input placeholder="Buscar por nombre, teléfono o dirección…" value={search} onChange={e=>setSearch(e.target.value)}/></div>
         <div className="table-wrap"><table><thead><tr><th>Nombre</th><th>Teléfono</th><th>Dirección</th><th>Estado</th><th>Saldo pendiente</th><th>Acciones</th></tr></thead><tbody>
-          {filtered.map(c=><tr key={c.id}><td><b>{c.full_name}</b></td><td>{c.phone||"—"}</td><td>{c.address||"—"}</td><td><span className={c.payment_status==="atrasado"?"status-pill overdue":"status-pill current"}>{c.payment_status==="atrasado"?"ATRASADO":"AL DÍA"}</span></td><td>{money(customerBalance(c.id))}</td><td><div className="actions"><button className="text-btn" onClick={()=>openModal("cliente",{id:c.id,full_name:c.full_name,phone:c.phone||"",address:c.address||"",notes:c.notes||""})}>Editar</button><button className="text-btn" onClick={()=>{setSelectedCustomer(c);setSection("ventas");setSearch("");}}>Ver cuenta</button>{c.payment_status==="atrasado"?<button className="text-btn" disabled={statusBusy===c.id} onClick={()=>setCustomerPaymentStatus(c,"al_dia")}>Marcar al día</button>:<button className="text-btn danger" disabled={statusBusy===c.id} onClick={()=>setCustomerPaymentStatus(c,"atrasado")}>Marcar atrasado</button>}<button className="text-btn danger" disabled={busy} onClick={()=>deleteCustomer(c)}><Trash2 size={15}/> Eliminar</button></div></td></tr>)}
+          {filtered.map(c=><tr key={c.id}><td><b>{c.full_name}</b></td><td>{c.phone||"—"}</td><td>{c.address||"—"}</td><td><span className={overdueCustomers.some(x=>x.id===c.id)?"status-pill overdue":"status-pill current"}>{overdueCustomers.some(x=>x.id===c.id)?"ATRASADO":"AL DÍA"}</span></td><td>{money(customerBalance(c.id))}</td><td><div className="actions"><button className="text-btn" onClick={()=>openModal("cliente",{id:c.id,full_name:c.full_name,phone:c.phone||"",address:c.address||"",notes:c.notes||""})}>Editar</button><button className="text-btn" onClick={()=>{setSelectedCustomer(c);setSection("ventas");setSearch("");}}>Ver cuenta</button>{overdueCustomers.some(x=>x.id===c.id)?<button className="text-btn" disabled={statusBusy===c.id} onClick={()=>setCustomerPaymentStatus(c,"al_dia")}>Desmarcar atraso</button>:<button className="text-btn danger" disabled={statusBusy===c.id} onClick={()=>setCustomerPaymentStatus(c,"atrasado")}>Marcar atrasado</button>}<button className="text-btn danger" disabled={busy} onClick={()=>deleteCustomer(c)}><Trash2 size={15}/> Eliminar</button></div></td></tr>)}
         </tbody></table></div>{!filtered.length&&<Empty text="No hay clientes que coincidan con la búsqueda."/>}</section>}
       {section==="pendientes"&&<section className="panel">
         <div className="panel-head"><div><h3>Clientes pendientes de pago</h3><p>Saldo acumulado de todas las ventas menos todos los abonos de cada cliente.</p></div><span className="overdue-total">{pendingRows.length} cliente(s)</span></div>
@@ -467,8 +493,8 @@ export default function App() {
         <p className="hint">Importante: este cálculo es ganancia bruta (ventas menos costo de mercancía). No descuenta gastos operativos. Para que sea exacto, registra el costo de cada venta. Los clientes no tienen acceso a este módulo.</p>
         <div className="modal-actions"><button className="secondary" onClick={()=>{setOwnerVerified(false);setSection("inicio");}}>Bloquear ganancias</button></div>
       </section>}
-      {section==="atrasados"&&<section className="panel overdue-panel"><div className="panel-head"><div><h3>Clientes atrasados</h3><p>Registra aquí los clientes atrasados en sus cuotas de los días 15 y 30. Al desmarcarlos, sus deudas y abonos no cambian.</p></div><span className="overdue-total">{overdueCustomers.length} pendiente(s)</span></div>
-        {overdueCustomers.length?overdueCustomers.map(customer=><div className="overdue-card" key={customer.id}><div className="overdue-card-main"><span className="status-pill overdue">ATRASADO</span><h3>{customer.full_name}</h3><p>{customer.address||"Sin dirección registrada"}{customer.phone?" · "+customer.phone:""}</p><strong>Saldo pendiente: {money(customerBalance(customer.id))}</strong></div><div className="overdue-actions"><button className="secondary" onClick={()=>{setSelectedCustomer(customer);setSection("ventas");}}>Ver cuenta</button><button className="primary" disabled={statusBusy===customer.id} onClick={()=>setCustomerPaymentStatus(customer,"al_dia")}>Desmarcar solo este cliente</button></div></div>):<div className="empty">¡Excelente! No tienes clientes marcados como atrasados.</div>}
+      {section==="atrasados"&&<section className="panel overdue-panel"><div className="panel-head"><div><h3>Clientes atrasados</h3><p>Se muestran automáticamente los clientes con cuotas semanales o quincenales vencidas y saldo pendiente. También puedes marcar un atraso manualmente. Al desmarcar a una persona, se programa su siguiente fecha de cobro sin modificar ventas, abonos ni saldos.</p></div><span className="overdue-total">{overdueCustomers.length} pendiente(s)</span></div>
+        {overdueCustomers.length?overdueCustomers.map(customer=><div className="overdue-card" key={customer.id}><div className="overdue-card-main"><span className="status-pill overdue">ATRASADO</span><h3>{customer.full_name}</h3><p>{customer.address||"Sin dirección registrada"}{customer.phone?" · "+customer.phone:""}</p>{customer.overdueSales?.length>0&&<small>Cuota(s) vencida(s): {customer.overdueSales.map(s=>`${s.payment_mode==="quincenal"?"Quincenal":"Semanal"} · ${s.next_payment_date}`).join(" | ")}</small>}{!customer.overdueSales?.length&&<small>Atraso marcado manualmente</small>}<strong>Saldo pendiente: {money(customerBalance(customer.id))}</strong></div><div className="overdue-actions"><button className="secondary" onClick={()=>{setSelectedCustomer(customer);setSection("ventas");}}>Ver cuenta</button><button className="primary" disabled={statusBusy===customer.id} onClick={()=>setCustomerPaymentStatus(customer,"al_dia")}>Desmarcar solo este cliente</button></div></div>):<div className="empty">¡Excelente! No tienes clientes marcados como atrasados.</div>}
       </section>}
       {section==="cartera"&&<section className="panel"><div className="panel-head"><div><h3>Cartera pendiente</h3><p>Todos los saldos que tus clientes aún tienen por pagar.</p></div><button className="primary" onClick={()=>printPortfolio(portfolioRows,totalPortfolio)}><Printer size={17}/> Imprimir cartera</button></div><div className="stats-grid"><Stat label="Total de cartera pendiente" value={money(totalPortfolio)} icon={<Wallet/>}/><Stat label="Clientes con saldo" value={portfolioRows.length} icon={<Users/>}/></div><div className="table-wrap"><table><thead><tr><th>Cliente</th><th>Teléfono</th><th>Dirección</th><th>Saldo pendiente</th></tr></thead><tbody>{portfolioRows.map(c=><tr key={c.id}><td><b>{c.full_name}</b>{c.is_deleted&&<small className="muted"> · Registro archivado</small>}</td><td>{c.phone||"—"}</td><td>{c.address||"—"}</td><td><b>{money(c.balance)}</b></td></tr>)}</tbody><tfoot><tr><th colSpan="3">TOTAL PENDIENTE</th><th>{money(totalPortfolio)}</th></tr></tfoot></table></div>{!portfolioRows.length&&<Empty text="No hay cartera pendiente. Todas las ventas están pagadas."/>}<p className="hint">El informe incluye los saldos pendientes de todos los clientes registrados, incluso los archivados, para que ninguna deuda quede por fuera.</p></section>}
       {section==="ventas"&&<section className="panel"><div className="panel-head"><div><h3>Ventas y abonos</h3><p>Control de compras, pagos y saldos.</p></div><button className="primary" onClick={()=>openModal("venta",{sale_at:localDateTime()})}><Plus size={17}/> Nueva venta</button></div>
