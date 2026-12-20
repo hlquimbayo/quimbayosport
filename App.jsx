@@ -368,26 +368,39 @@ export default function App() {
   async function completeReminder(id,completed){const {error:e}=await supabase.from("reminders").update({completed}).eq("id",id);if(e)setError(e.message);else loadAll();}
   async function setInstallmentCurrent(sale,customer){
     setStatusBusy(sale.id); setError("");
-    const nextDate=nextDueDateForSale(sale);
-    const {error:e}=await supabase.from("sales").update({next_payment_date:nextDate}).eq("id",sale.id);
-    if(e) setError(`No se pudo actualizar la cuota de ${customer.full_name}: ${e.message}`);
-    else await loadAll();
-    setStatusBusy(null);
+    try {
+      const nextDate=nextDueDateForSale(sale);
+      const {data,error:e}=await supabase.from("sales").update({next_payment_date:nextDate}).eq("id",sale.id).select("id");
+      if(e) setError(`No se pudo quitar el atraso de la cuota de ${customer.full_name}: ${e.message}`);
+      else if(!data?.length) setError("No se modificó la cuota. Verifica tus permisos de acceso y vuelve a intentarlo.");
+      else await loadAll();
+    } catch(err) {
+      setError(err?.message || "Ocurrió un error al actualizar la cuota.");
+    } finally {
+      setStatusBusy(null);
+    }
   }
 
   async function setCustomerPaymentStatus(customer,status){
     setStatusBusy(customer.id); setError("");
-    if(status==="al_dia"){
-      const dueSales = sales.filter(s=>s.customer_id===customer.id && s.next_payment_date && s.next_payment_date<today() && ["semanales","quincenal"].includes(s.payment_mode) && customerBalance(customer.id)>0);
-      for(const sale of dueSales){
-        const {error:e}=await supabase.from("sales").update({next_payment_date:nextDueDateForSale(sale)}).eq("id",sale.id);
-        if(e){setError(`No se pudo actualizar la próxima cuota de ${customer.full_name}: ${e.message}`);setStatusBusy(null);return;}
+    try {
+      if(status==="al_dia"){
+        const dueSales = sales.filter(s=>s.customer_id===customer.id && s.next_payment_date && s.next_payment_date<today() && ["semanales","quincenal"].includes(s.payment_mode) && customerBalance(customer.id)>0);
+        for(const sale of dueSales){
+          const {data,error:e}=await supabase.from("sales").update({next_payment_date:nextDueDateForSale(sale)}).eq("id",sale.id).select("id");
+          if(e){setError(`No se pudo actualizar la próxima cuota de ${customer.full_name}: ${e.message}`);return;}
+          if(!data?.length){setError(`No se pudo quitar el atraso de la cuota de ${customer.full_name}. Verifica los permisos de acceso.`);return;}
+        }
       }
+      const {data,error:e}=await supabase.from("customers").update({payment_status:status}).eq("id",customer.id).select("id");
+      if(e) setError(`No se pudo actualizar el estado de ${customer.full_name}: ${e.message}`);
+      else if(!data?.length) setError("No se guardó el cambio de estado del cliente. Verifica los permisos de acceso.");
+      else await loadAll();
+    } catch(err) {
+      setError(err?.message || "Ocurrió un error al actualizar el estado del cliente.");
+    } finally {
+      setStatusBusy(null);
     }
-    const {error:e}=await supabase.from("customers").update({payment_status:status}).eq("id",customer.id);
-    if(e) setError(`No se pudo actualizar el estado de ${customer.full_name}: ${e.message}`);
-    else await loadAll();
-    setStatusBusy(null);
   }
 
   const balances = useMemo(() => {
@@ -491,8 +504,8 @@ export default function App() {
         <div className="stats-grid"><Stat label="Cartera por cobrar" value={money(pendingRows.reduce((sum,c)=>sum+c.balance,0))} icon={<Wallet/>}/><Stat label="Clientes pendientes" value={pendingRows.length} icon={<Users/>}/></div>
         <div className="searchbox"><Search size={18}/><input placeholder="Buscar cliente pendiente…" value={search} onChange={e=>setSearch(e.target.value)}/></div>
         {pendingRows.filter(c=>`${c.full_name} ${c.phone||""} ${c.address||""}`.toLowerCase().includes(search.toLowerCase())).map(customer=><div className="overdue-card" key={customer.id}>
-          <div className="overdue-card-main"><span className="status-pill overdue">POR ABONAR</span><h3>{customer.full_name}</h3><p>{customer.phone||"Sin teléfono"} · {customer.address||"Sin dirección"}</p><strong>Saldo por abonar: {money(customer.balance)}</strong><small>Total ventas: {money(customer.totalSales)} · Abonos: {money(customer.totalPaid)}</small></div>
-          <div className="overdue-actions"><button className="secondary" onClick={()=>{setSelectedCustomer(customer);setSection("ventas");setSearch("");}}>Ver cuenta</button><button className="primary" disabled={statusBusy===customer.id||busy} onClick={()=>setCustomerPaymentStatus(customer,"al_dia")}>Desmarcar atraso</button></div>
+          <div className="overdue-card-main"><span className={overdueCustomers.some(x=>x.id===customer.id)?"status-pill overdue":"status-pill current"}>{overdueCustomers.some(x=>x.id===customer.id)?"ATRASADO":"POR ABONAR"}</span><h3>{customer.full_name}</h3><p>{customer.phone||"Sin teléfono"} · {customer.address||"Sin dirección"}</p><strong>Saldo por abonar: {money(customer.balance)}</strong><small>Total ventas: {money(customer.totalSales)} · Abonos: {money(customer.totalPaid)}</small></div>
+          <div className="overdue-actions"><button className="secondary" onClick={()=>{setSelectedCustomer(customer);setSection("ventas");setSearch("");}}>Ver cuenta</button>{overdueCustomers.some(x=>x.id===customer.id)&&<button className="primary" disabled={statusBusy===customer.id||busy} onClick={()=>setCustomerPaymentStatus(customer,"al_dia")}>{statusBusy===customer.id?"Actualizando…":"Desmarcar atraso"}</button>}</div>
         </div>)}
         {!pendingRows.length&&<Empty text="¡Excelente! Todos los clientes están al día."/>}
       </section>}
