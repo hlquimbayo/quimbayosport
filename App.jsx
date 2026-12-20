@@ -454,7 +454,7 @@ export default function App() {
   </form></main>;
 
   const nav = [
-    ["inicio","Resumen",LayoutDashboard],["clientes","Clientes",Users],["pendientes","Pendientes de pago",Wallet],["ganancias","Ganancias (privado)",ReceiptText],["atrasados","Clientes atrasados",Bell],["cartera","Cartera pendiente",Wallet],["ventas","Ventas y abonos",ShoppingBag],
+    ["inicio","Resumen",LayoutDashboard],["clientes","Clientes",Users],["pendientes","Pendientes por abonar",Wallet],["ganancias","Ganancias (privado)",ReceiptText],["atrasados","Clientes atrasados",Bell],["cartera","Cartera pendiente",Wallet],["ventas","Ventas y abonos",ShoppingBag],
     ["gastos","Gastos",Wallet],["proveedores","Proveedores",Truck],["recordatorios","Encargos",Bell]
   ];
   const title = nav.find(n=>n[0]===section)?.[1] || "Resumen";
@@ -478,11 +478,11 @@ export default function App() {
           {filtered.map(c=><tr key={c.id}><td><b>{c.full_name}</b></td><td>{c.phone||"—"}</td><td>{c.address||"—"}</td><td><span className={overdueCustomers.some(x=>x.id===c.id)?"status-pill overdue":"status-pill current"}>{overdueCustomers.some(x=>x.id===c.id)?"ATRASADO":"AL DÍA"}</span></td><td>{money(customerBalance(c.id))}</td><td><div className="actions"><button className="text-btn" onClick={()=>openModal("cliente",{id:c.id,full_name:c.full_name,phone:c.phone||"",address:c.address||"",notes:c.notes||""})}>Editar</button><button className="text-btn" onClick={()=>{setSelectedCustomer(c);setSection("ventas");setSearch("");}}>Ver cuenta</button>{overdueCustomers.some(x=>x.id===c.id)?<button className="text-btn" disabled={statusBusy===c.id} onClick={()=>setCustomerPaymentStatus(c,"al_dia")}>Desmarcar atraso</button>:<button className="text-btn danger" disabled={statusBusy===c.id} onClick={()=>setCustomerPaymentStatus(c,"atrasado")}>Marcar atrasado</button>}<button className="text-btn danger" disabled={busy} onClick={()=>deleteCustomer(c)}><Trash2 size={15}/> Eliminar</button></div></td></tr>)}
         </tbody></table></div>{!filtered.length&&<Empty text="No hay clientes que coincidan con la búsqueda."/>}</section>}
       {section==="pendientes"&&<section className="panel">
-        <div className="panel-head"><div><h3>Clientes pendientes de pago</h3><p>Saldo acumulado de todas las ventas menos todos los abonos de cada cliente.</p></div><span className="overdue-total">{pendingRows.length} cliente(s)</span></div>
+        <div className="panel-head"><div><h3>Clientes con saldo por abonar</h3><p>Saldo acumulado de todas las ventas menos todos los abonos de cada cliente.</p></div><span className="overdue-total">{pendingRows.length} cliente(s)</span></div>
         <div className="stats-grid"><Stat label="Cartera por cobrar" value={money(pendingRows.reduce((sum,c)=>sum+c.balance,0))} icon={<Wallet/>}/><Stat label="Clientes pendientes" value={pendingRows.length} icon={<Users/>}/></div>
         <div className="searchbox"><Search size={18}/><input placeholder="Buscar cliente pendiente…" value={search} onChange={e=>setSearch(e.target.value)}/></div>
         {pendingRows.filter(c=>`${c.full_name} ${c.phone||""} ${c.address||""}`.toLowerCase().includes(search.toLowerCase())).map(customer=><div className="overdue-card" key={customer.id}>
-          <div className="overdue-card-main"><span className="status-pill overdue">PENDIENTE</span><h3>{customer.full_name}</h3><p>{customer.phone||"Sin teléfono"} · {customer.address||"Sin dirección"}</p><strong>Saldo por pagar: {money(customer.balance)}</strong><small>Total ventas: {money(customer.totalSales)} · Abonos: {money(customer.totalPaid)}</small></div>
+          <div className="overdue-card-main"><span className="status-pill overdue">POR ABONAR</span><h3>{customer.full_name}</h3><p>{customer.phone||"Sin teléfono"} · {customer.address||"Sin dirección"}</p><strong>Saldo por abonar: {money(customer.balance)}</strong><small>Total ventas: {money(customer.totalSales)} · Abonos: {money(customer.totalPaid)}</small></div>
           <div className="overdue-actions"><button className="secondary" onClick={()=>{setSelectedCustomer(customer);setSection("ventas");setSearch("");}}>Ver cuenta</button><button className="primary" disabled={statusBusy===customer.id||busy} onClick={()=>{setSelectedCustomer(customer);setSection("ventas");setSearch("");}}>Ver cuenta</button></div>
         </div>)}
         {!pendingRows.length&&<Empty text="¡Excelente! Todos los clientes están al día."/>}
