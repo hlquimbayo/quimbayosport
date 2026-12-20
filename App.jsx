@@ -403,18 +403,32 @@ export default function App() {
     }
   }
 
+  // Conserva la acción manual de la sección independiente "Clientes atrasados".
   async function setCustomerPaymentStatus(customer,status){
     setStatusBusy(customer.id); setError("");
     try {
+      const {data,error:e}=await supabase.from("customers").update({payment_status:status}).eq("id",customer.id).select("id");
+      if(e) setError(`No se pudo actualizar el estado de ${customer.full_name}: ${e.message}`);
+      else if(!data?.length) setError("No se guardó el cambio de estado del cliente.");
+      else await loadAll();
+    } catch(err) {
+      setError(err?.message || "Ocurrió un error al actualizar el estado del cliente.");
+    } finally {
+      setStatusBusy(null);
+    }
+  }
+
+  // Acción exclusiva del control "Pendientes por abonar".
+  async function clearPendingAbonoAlert(customer){
+    setStatusBusy(customer.id); setError("");
+    try {
       const period = getAbonoControlPeriod();
-      const {data,error:e}=await supabase.from("customers").update({
-        overdue_cleared_period: status === "al_dia" ? period.key : null
-      }).eq("id",customer.id).select("id");
-      if(e) setError(`No se pudo actualizar el control de abonos de ${customer.full_name}: ${e.message}`);
+      const {data,error:e}=await supabase.from("customers").update({overdue_cleared_period:period.key}).eq("id",customer.id).select("id");
+      if(e) setError(`No se pudo desmarcar el atraso de abono de ${customer.full_name}: ${e.message}`);
       else if(!data?.length) setError("No se guardó el cambio. Verifica los permisos de acceso.");
       else await loadAll();
     } catch(err) {
-      setError(err?.message || "Ocurrió un error al actualizar el control de abonos.");
+      setError(err?.message || "Ocurrió un error al desmarcar el atraso de abono.");
     } finally {
       setStatusBusy(null);
     }
@@ -534,7 +548,7 @@ export default function App() {
         <div className="searchbox"><Search size={18}/><input placeholder="Buscar cliente pendiente…" value={search} onChange={e=>setSearch(e.target.value)}/></div>
         {pendingRows.filter(c=>`${c.full_name} ${c.phone||""} ${c.address||""}`.toLowerCase().includes(search.toLowerCase())).map(customer=><div className="overdue-card" key={customer.id}>
           <div className="overdue-card-main"><span className={pendingAbonoCustomers.some(x=>x.id===customer.id)?"status-pill overdue":"status-pill current"}>{pendingAbonoCustomers.some(x=>x.id===customer.id)?"ATRASADO":"AL DÍA"}</span><h3>{customer.full_name}</h3><p>{customer.phone||"Sin teléfono"} · {customer.address||"Sin dirección"}</p><strong>Saldo por abonar: {money(customer.balance)}</strong><small>Total ventas: {money(customer.totalSales)} · Abonos: {money(customer.totalPaid)}</small></div>
-          <div className="overdue-actions"><button className="secondary" onClick={()=>{setSelectedCustomer(customer);setSection("ventas");setSearch("");}}>Ver cuenta</button>{pendingAbonoCustomers.some(x=>x.id===customer.id)&&<button className="primary" disabled={statusBusy===customer.id||busy} onClick={()=>setCustomerPaymentStatus(customer,"al_dia")}>{statusBusy===customer.id?"Actualizando…":"Desmarcar atraso"}</button></div>
+          <div className="overdue-actions"><button className="secondary" onClick={()=>{setSelectedCustomer(customer);setSection("ventas");setSearch("");}}>Ver cuenta</button>{pendingAbonoCustomers.some(x=>x.id===customer.id)&&<button className="primary" disabled={statusBusy===customer.id||busy} onClick={()=>clearPendingAbonoAlert(customer)}>{statusBusy===customer.id?"Actualizando…":"Desmarcar atraso"}</button></div>
         </div>)}
         {!pendingRows.length&&<Empty text="¡Excelente! Todos los clientes están al día."/>}
       </section>}
