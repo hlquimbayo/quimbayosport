@@ -451,7 +451,7 @@ export default function App() {
     });
     const clearedThisPeriod = c.overdue_cleared_period===abonoControlPeriod.key;
     const noAbonoInPeriod = !hasAbonoInPeriod && !clearedThisPeriod;
-    return c.payment_status==="atrasado" || noAbonoInPeriod;
+    return !hasAbonoInPeriod && (c.payment_status==="atrasado" || !clearedThisPeriod);
   }).map(c=>({...c,overdueSales:sales.filter(s=>s.customer_id===c.id && s.next_payment_date && s.next_payment_date<today() && ["semanales","quincenal"].includes(s.payment_mode))}));
   const salesMissingDueDate = sales.filter(s=>["semanales","quincenal"].includes(s.payment_mode)&&!s.next_payment_date&&customerBalance(s.customer_id)>0&&!customers.find(c=>c.id===s.customer_id)?.is_deleted);
   const portfolioRows = customers.map(c=>({...c,balance:customerBalance(c.id)})).filter(c=>c.balance>0).sort((a,b)=>b.balance-a.balance);
