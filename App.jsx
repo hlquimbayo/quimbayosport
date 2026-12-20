@@ -357,6 +357,28 @@ export default function App() {
     else await loadAll();
     setStatusBusy(null);
   }
+  async function markCustomerPaid(customer){
+    const balance=customerBalance(customer.id);
+    if(balance<=0) return;
+    if(!window.confirm(`¿Confirmas que ${customer.full_name} pagó la totalidad de ${money(balance)}? Se registrará un abono por ese valor y se conservará el historial.`)) return;
+    setStatusBusy(customer.id); setError("");
+    const {error:paymentError}=await supabase.from("payments").insert({
+      customer_id:customer.id,
+      sale_id:null,
+      amount:balance,
+      paid_at:new Date().toISOString(),
+      notes:"Cancelación total registrada desde el botón Ya pagó"
+    });
+    if(paymentError){
+      setError(`No se pudo registrar el pago de ${customer.full_name}: ${paymentError.message}`);
+      setStatusBusy(null);
+      return;
+    }
+    const {error:statusError}=await supabase.from("customers").update({payment_status:"al_dia"}).eq("id",customer.id);
+    if(statusError) setError(`El pago se registró, pero no se pudo actualizar el estado: ${statusError.message}`);
+    await loadAll();
+    setStatusBusy(null);
+  }
   const balances = useMemo(() => {
     const paid = Object.fromEntries(sales.map(s=>[s.id,0]));
     payments.forEach(p=>paid[p.sale_id]=(paid[p.sale_id]||0)+Number(p.amount));
@@ -378,6 +400,12 @@ export default function App() {
   const filtered = customers.filter(c=>!c.is_deleted&&`${c.full_name} ${c.phone||""} ${c.address||""}`.toLowerCase().includes(search.toLowerCase())).sort((a,b)=>String(a.full_name||"").localeCompare(String(b.full_name||""),"es",{sensitivity:"base"}));
   const overdueCustomers = customers.filter(c=>!c.is_deleted&&c.payment_status==="atrasado");
   const portfolioRows = customers.map(c=>({...c,balance:customerBalance(c.id)})).filter(c=>c.balance>0).sort((a,b)=>b.balance-a.balance);
+  const pendingRows = customers.filter(c=>!c.is_deleted).map(c=>{
+    const customerSales=sales.filter(s=>s.customer_id===c.id);
+    const totalSales=customerSales.reduce((sum,s)=>sum+Number(s.total_amount||0),0);
+    const totalPaid=payments.filter(p=>(p.customer_id||sales.find(s=>s.id===p.sale_id)?.customer_id)===c.id).reduce((sum,p)=>sum+Number(p.amount||0),0);
+    return {...c,totalSales,totalPaid,balance:Math.max(0,totalSales-totalPaid)};
+  }).filter(c=>c.balance>0).sort((a,b)=>b.balance-a.balance);
   const totalPortfolio = portfolioRows.reduce((sum,c)=>sum+c.balance,0);
   const profitSales = sales.filter(s => {
     const day = (s.sale_at || "").slice(0,10);
@@ -419,7 +447,7 @@ export default function App() {
   </form></main>;
 
   const nav = [
-    ["inicio","Resumen",LayoutDashboard],["clientes","Clientes",Users],["ganancias","Ganancias (privado)",ReceiptText],["atrasados","Clientes atrasados",Bell],["cartera","Cartera pendiente",Wallet],["ventas","Ventas y abonos",ShoppingBag],
+    ["inicio","Resumen",LayoutDashboard],["clientes","Clientes",Users],["pendientes","Pendientes de pago",Wallet],["ganancias","Ganancias (privado)",ReceiptText],["atrasados","Clientes atrasados",Bell],["cartera","Cartera pendiente",Wallet],["ventas","Ventas y abonos",ShoppingBag],
     ["gastos","Gastos",Wallet],["proveedores","Proveedores",Truck],["recordatorios","Encargos",Bell]
   ];
   const title = nav.find(n=>n[0]===section)?.[1] || "Resumen";
@@ -442,6 +470,16 @@ export default function App() {
         <div className="table-wrap"><table><thead><tr><th>Nombre</th><th>Teléfono</th><th>Dirección</th><th>Estado</th><th>Saldo pendiente</th><th>Acciones</th></tr></thead><tbody>
           {filtered.map(c=><tr key={c.id}><td><b>{c.full_name}</b></td><td>{c.phone||"—"}</td><td>{c.address||"—"}</td><td><span className={c.payment_status==="atrasado"?"status-pill overdue":"status-pill current"}>{c.payment_status==="atrasado"?"ATRASADO":"AL DÍA"}</span></td><td>{money(customerBalance(c.id))}</td><td><div className="actions"><button className="text-btn" onClick={()=>openModal("cliente",{id:c.id,full_name:c.full_name,phone:c.phone||"",address:c.address||"",notes:c.notes||""})}>Editar</button><button className="text-btn" onClick={()=>{setSelectedCustomer(c);setSection("ventas");setSearch("");}}>Ver cuenta</button>{c.payment_status==="atrasado"?<button className="text-btn" disabled={statusBusy===c.id} onClick={()=>setCustomerPaymentStatus(c,"al_dia")}>Marcar al día</button>:<button className="text-btn danger" disabled={statusBusy===c.id} onClick={()=>setCustomerPaymentStatus(c,"atrasado")}>Marcar atrasado</button>}<button className="text-btn danger" disabled={busy} onClick={()=>deleteCustomer(c)}><Trash2 size={15}/> Eliminar</button></div></td></tr>)}
         </tbody></table></div>{!filtered.length&&<Empty text="No hay clientes que coincidan con la búsqueda."/>}</section>}
+      {section==="pendientes"&&<section className="panel">
+        <div className="panel-head"><div><h3>Clientes pendientes de pago</h3><p>Saldo acumulado de todas las ventas menos todos los abonos de cada cliente.</p></div><span className="overdue-total">{pendingRows.length} cliente(s)</span></div>
+        <div className="stats-grid"><Stat label="Cartera por cobrar" value={money(pendingRows.reduce((sum,c)=>sum+c.balance,0))} icon={<Wallet/>}/><Stat label="Clientes pendientes" value={pendingRows.length} icon={<Users/>}/></div>
+        <div className="searchbox"><Search size={18}/><input placeholder="Buscar cliente pendiente…" value={search} onChange={e=>setSearch(e.target.value)}/></div>
+        {pendingRows.filter(c=>`${c.full_name} ${c.phone||""} ${c.address||""}`.toLowerCase().includes(search.toLowerCase())).map(customer=><div className="overdue-card" key={customer.id}>
+          <div className="overdue-card-main"><span className="status-pill overdue">PENDIENTE</span><h3>{customer.full_name}</h3><p>{customer.phone||"Sin teléfono"} · {customer.address||"Sin dirección"}</p><strong>Saldo por pagar: {money(customer.balance)}</strong><small>Total ventas: {money(customer.totalSales)} · Abonos: {money(customer.totalPaid)}</small></div>
+          <div className="overdue-actions"><button className="secondary" onClick={()=>{setSelectedCustomer(customer);setSection("ventas");setSearch("");}}>Ver cuenta</button><button className="primary" disabled={statusBusy===customer.id||busy} onClick={()=>markCustomerPaid(customer)}>{statusBusy===customer.id?"Registrando…":"Ya pagó"}</button></div>
+        </div>)}
+        {!pendingRows.length&&<Empty text="¡Excelente! Todos los clientes están al día."/>}
+      </section>}
       {section==="ganancias"&&ownerVerified&&<section className="panel">
         <div className="panel-head"><div><h3>Ganancias del negocio</h3><p>Ganancia bruta calculada automáticamente: valor de venta menos costo de mercancía.</p></div><span className="status-pill current">PRIVADO · SOLO PROPIETARIO</span></div>
         <div className="filter-note"><label>Desde <input type="date" value={profitFrom} onChange={e=>setProfitFrom(e.target.value)}/></label><label>Hasta <input type="date" min={profitFrom} value={profitTo} onChange={e=>setProfitTo(e.target.value)}/></label><button className="text-btn" onClick={()=>{setProfitFrom(today().slice(0,7)+"-01");setProfitTo(today());}}>Mes actual</button></div>
